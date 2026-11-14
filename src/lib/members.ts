@@ -1,0 +1,41 @@
+import { supabase } from './supabase';
+
+export interface Member {
+  id: string;
+  full_name: string;
+  username: string | null;
+  role: 'leader' | 'minister';
+  can_manage_library: boolean;
+  status: 'active' | 'suspended' | 'archived';
+}
+
+export interface InviteCode {
+  code: string;
+  role: 'leader' | 'minister';
+  max_uses: number | null;
+  expires_at: string | null;
+}
+
+/** Tous les membres (visibles par les membres actifs). */
+export async function fetchMembers(): Promise<Member[]> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, full_name, username, role, can_manage_library, status')
+    .order('full_name');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Member[];
+}
+
+/** Code de reinitialisation du mot de passe d'un membre (leaders seulement, valable 60 min). */
+export async function createResetCode(memberId: string): Promise<string> {
+  const { data, error } = await supabase.rpc('leader_new_reset_code', { p_member_id: memberId });
+  if (error) throw new Error(error.message);
+  return data as string;
+}
+
+/** Code d'invitation pour un nouveau membre (leaders seulement). */
+export async function createInviteCode(kind: 'minister' | 'leader'): Promise<InviteCode> {
+  const { data, error } = await supabase.rpc('leader_new_invite_code', { p_kind: kind });
+  if (error) throw new Error(error.message);
+  return data as InviteCode;
+}

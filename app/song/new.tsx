@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -13,18 +14,25 @@ import type { TextInputProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import * as DocumentPicker from 'expo-document-picker';
 import { useRouter } from 'expo-router';
 import { radius, spacing, useTheme } from '../../src/constants/theme';
 import {
+  MAX_AUDIO_BYTES,
   fetchChoices,
   findSimilarSongs,
   submitSong,
+  uploadSongAudio,
   type Category,
+  type PickedAudio,
   type Rhythm,
   type SectionType,
   type SimilarSong,
+  type UploadedAudio,
 } from '../../src/lib/songs';
 import { rhythmColor } from '../../src/components/SongPills';
+import { UriPlayer } from '../../src/components/AudioPlayer';
+import VoiceRecorder from '../../src/components/VoiceRecorder';
 import { selectCanManageLibrary, useSessionStore } from '../../src/stores/sessionStore';
 
 const SECTION_CHOICES: { type: SectionType; label: string }[] = [
@@ -165,6 +173,12 @@ export default function NewSongScreen() {
   const [sections, setSections] = useState<DraftSection[]>([{ key: 1, type: 'verse', content: '' }]);
 
   const [similar, setSimilar] = useState<SimilarSong[]>([]);
+  const userId = useSessionStore((s) => s.profile?.id ?? null);
+  const [audio, setAudio] = useState<PickedAudio | null>(null);
+  // fichier deja envoye : evite de le renvoyer si la creation du chant echoue et qu'on reessaie
+  const uploadedRef = useRef<{ uri: string; file: UploadedAudio } | null>(null);
+  const [phase, setPhase] = useState<'idle' | 'upload' | 'save'>('idle');
+  const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -219,7 +233,34 @@ export default function NewSongScreen() {
   const removeSection = (key: number) =>
     setSections((prev) => (prev.length > 1 ? prev.filter((s) => s.key !== key) : prev));
 
+  const pickAudio = async () => {
+    try {
+      const res = await DocumentPicker.getDocumentAsync({
+        type: 'audio/*',
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (res.canceled || !res.assets?.[0]) return;
+      const a = res.assets[0];
+      if (a.size && a.size > MAX_AUDIO_BYTES) {
+        setError('Fichier trop lourd : 30 Mo maximum.');
+        return;
+      }
+      setError(null);
+      uploadedRef.current = null;
+      setAudio({
+        uri: a.uri,
+        name: a.name,
+        size: a.size ?? null,
+        mimeType: a.mimeType ?? null,
+      });
+    } catch {
+      setError('Impossible de choisir ce fichier.');
+    }
+  };
+
   const validate = (): string | null => {
+    if (recording) return "Arrête l'enregistrement avant d'envoyer.";
     if (title.trim().length < 2) return 'Le titre est obligatoire.';
     if (!categoryId) return 'Choisis une catégorie.';
     const tempo = tempoText.trim();
@@ -241,7 +282,22 @@ export default function NewSongScreen() {
     setError(null);
     setBusy(true);
     try {
-      const id = await submitSong({
+      // 1) l'audio d'abord : si l'envoi echoue, aucun chant n'est cree
+      let uploaded: UploadedAudio | null = null;
+      if (audio) {
+        if (!userId) throw new Error('Session expirée. Reconnecte-toi.');
+        if (uploadedRef.current?.uri === audio.uri) {
+          uploaded = uploadedRef.current.file;
+        } else {
+          setPhase('upload');
+          uploaded = await uploadSongAudio(userId, audio);
+          uploadedRef.current = { uri: audio.uri, file: uploaded };
+        }
+      }
+
+      // 2) le chant, avec son audio
+      setPhase('save');
+      const { id, audioError } = await submitSong({
         title: title.trim(),
         artist: artist.trim(),
         composer: composer.trim(),
@@ -250,14 +306,22 @@ export default function NewSongScreen() {
         keySignature: keySignature.trim(),
         tempo: tempoText.trim() ? Number(tempoText.trim()) : null,
         rhythmIds,
+        audio: uploaded,
         sections: sections
           .filter((s) => s.content.trim())
           .map((s) => ({ type: s.type, content: s.content.trim() })),
       });
+      if (audioError) {
+        Alert.alert(
+          'Chant enregistré',
+          `Mais l'audio n'a pas pu être rattaché : ${audioError}`,
+        );
+      }
       if (canManage) router.replace({ pathname: '/song/view', params: { id } });
       else router.replace('/song/proposals');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Enregistrement impossible.');
+      setPhase('idle');
       setBusy(false);
     }
   };
@@ -566,6 +630,103 @@ export default function NewSongScreen() {
             ))}
           </View>
 
+          {/* Audio (facultatif) */}
+          <SectionTitle>Audio</SectionTitle>
+          <Text style={{ color: c.textSecondary, fontSize: 13, marginTop: -spacing.sm }}>
+            Facultatif. Choisis un fichier audio (30 Mo maximum) ou enregistre un vocal si le chant n'existe nulle part.
+          </Text>
+          {audio ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: spacing.md,
+                backgroundColor: c.card,
+                borderRadius: radius.md,
+                borderWidth: 1,
+                borderColor: c.border,
+                padding: spacing.md,
+              }}
+            >
+              <Ionicons name="musical-notes" size={22} color={c.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: c.text, fontSize: 14, fontWeight: '700' }} numberOfLines={1}>
+                  {audio.name}
+                </Text>
+                {audio.size ? (
+                  <Text style={{ color: c.textSecondary, fontSize: 12, marginTop: 2 }}>
+                    {(audio.size / (1024 * 1024)).toFixed(1)} Mo
+                  </Text>
+                ) : null}
+              </View>
+              <Pressable
+                onPress={() => {
+                  setAudio(null);
+                  uploadedRef.current = null;
+                }}
+                disabled={busy}
+                hitSlop={12}
+                accessibilityLabel="Retirer l'audio"
+              >
+                <Ionicons name="close-circle" size={24} color={c.textSecondary} />
+              </Pressable>
+            </View>
+          ) : (
+            <View style={{ gap: spacing.sm }}>
+              {!recording ? (
+                <Pressable
+                  onPress={() => void pickAudio()}
+                  accessibilityRole="button"
+                  style={({ pressed }) => ({
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                    height: 50,
+                    borderRadius: radius.md,
+                    borderWidth: 1.5,
+                    borderStyle: 'dashed',
+                    borderColor: c.primary,
+                    opacity: pressed ? 0.7 : 1,
+                  })}
+                >
+                  <Ionicons name="cloud-upload-outline" size={20} color={c.primary} />
+                  <Text style={{ color: c.primary, fontSize: 14, fontWeight: '700' }}>
+                    Choisir un fichier audio
+                  </Text>
+                </Pressable>
+              ) : null}
+              <VoiceRecorder
+                disabled={busy}
+                onRecordingChange={setRecording}
+                onRecorded={(file) => {
+                  uploadedRef.current = null;
+                  setError(null);
+                  setAudio(file);
+                }}
+              />
+            </View>
+          )}
+
+          {/* Ecoute de controle avant l'envoi */}
+          {audio ? (
+            <View
+              style={{
+                backgroundColor: c.card,
+                borderRadius: radius.md,
+                borderWidth: 1,
+                borderColor: c.border,
+                padding: spacing.md,
+                gap: spacing.sm,
+              }}
+            >
+              <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: '800', letterSpacing: 0.6 }}>
+                ÉCOUTER AVANT D'ENVOYER
+              </Text>
+              <UriPlayer uri={audio.uri} />
+            </View>
+          ) : null}
+
           {error ? (
             <View
               style={{
@@ -586,10 +747,10 @@ export default function NewSongScreen() {
 
           <Pressable
             onPress={() => void submit()}
-            disabled={busy}
+            disabled={busy || recording}
             accessibilityRole="button"
             style={({ pressed }) => ({
-              opacity: busy ? 0.5 : pressed ? 0.85 : 1,
+              opacity: busy || recording ? 0.5 : pressed ? 0.85 : 1,
               marginTop: spacing.sm,
             })}
           >
@@ -605,7 +766,12 @@ export default function NewSongScreen() {
               }}
             >
               {busy ? (
-                <ActivityIndicator color={c.onPrimary} />
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <ActivityIndicator color={c.onPrimary} />
+                  <Text style={{ color: c.onPrimary, fontSize: 15, fontWeight: '700' }}>
+                    {phase === 'upload' ? "Envoi de l'audio…" : 'Enregistrement…'}
+                  </Text>
+                </View>
               ) : (
                 <Text style={{ color: c.onPrimary, fontSize: 17, fontWeight: '700' }}>
                   {canManage ? 'Publier le chant' : 'Envoyer pour validation'}

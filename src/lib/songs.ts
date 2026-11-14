@@ -37,6 +37,32 @@ export interface SongSection {
 
 export type SongStatus = 'pending' | 'approved' | 'rejected' | 'archived';
 
+/** Fichier audio d'un chant, stocke dans le bucket prive « song-audio ». */
+export interface SongAudio {
+  id: string;
+  storage_path: string;
+  title: string | null;
+  duration_seconds: number | null;
+  file_size_bytes: number | null;
+}
+
+/** Fichier choisi sur le telephone, pas encore envoye. */
+export interface PickedAudio {
+  uri: string;
+  name: string;
+  size: number | null;
+  mimeType: string | null;
+}
+
+/** Fichier deja envoye dans le stockage, pret a etre rattache a un chant. */
+export interface UploadedAudio {
+  path: string;
+  title: string;
+  size: number;
+}
+
+export const MAX_AUDIO_BYTES = 30 * 1024 * 1024; // meme limite que le bucket (30 Mo)
+
 export interface SongDetail extends SongListItem {
   composer: string | null;
   language: string | null;
@@ -44,6 +70,7 @@ export interface SongDetail extends SongListItem {
   status: SongStatus;
   review_comment: string | null;
   proposer_name: string | null;
+  audio: SongAudio | null;
 }
 
 /** Un chant dans les listes de propositions (en attente, refuse, valide). */
@@ -72,6 +99,8 @@ export interface SongInput {
   /** Le premier est le rythme principal. */
   rhythmIds: string[];
   sections: { type: SectionType; content: string }[];
+  /** Audio deja envoye avec uploadSongAudio (facultatif). */
+  audio?: UploadedAudio | null;
 }
 
 export interface Library {
@@ -185,7 +214,8 @@ export async function fetchSong(id: string): Promise<SongDetail | null> {
     .select(
       `${LIST_SELECT}, composer, language, status, review_comment,
        proposer:profiles!songs_proposed_by_fkey ( full_name ),
-       song_sections ( id, section_type, content, position )`,
+       song_sections ( id, section_type, content, position ),
+       song_media ( id, media_type, storage_path, title, duration_seconds, file_size_bytes )`,
     )
     .eq('id', id)
     .is('deleted_at', null)
@@ -201,10 +231,27 @@ export async function fetchSong(id: string): Promise<SongDetail | null> {
     review_comment: string | null;
     proposer: { full_name: string } | { full_name: string }[] | null;
     song_sections: SongSection[] | null;
+    song_media:
+      | (Omit<SongAudio, 'storage_path'> & { media_type: string; storage_path: string | null })[]
+      | null;
   };
+
+  // un seul audio par chant pour l'instant : le premier fichier stocke
+  const media = (raw.song_media ?? []).find(
+    (m) => m.storage_path && m.media_type.startsWith('audio'),
+  );
 
   return {
     ...toListItem(raw),
+    audio: media
+      ? {
+          id: media.id,
+          storage_path: media.storage_path as string,
+          title: media.title,
+          duration_seconds: media.duration_seconds,
+          file_size_bytes: media.file_size_bytes,
+        }
+      : null,
     composer: raw.composer,
     language: raw.language,
     status: raw.status,
@@ -229,7 +276,9 @@ export async function findSimilarSongs(title: string): Promise<SimilarSong[]> {
  * Enregistre un chant. Un ministre l'envoie en attente de validation,
  * un leader le publie directement. Renvoie l'identifiant du chant.
  */
-export async function submitSong(input: SongInput): Promise<string> {
+export async function submitSong(
+  input: SongInput,
+): Promise<{ id: string; audioError: string | null }> {
   const { data, error } = await supabase.rpc('submit_song', {
     p_title: input.title,
     p_artist: input.artist,
@@ -242,7 +291,18 @@ export async function submitSong(input: SongInput): Promise<string> {
     p_sections: input.sections,
   });
   if (error) throw friendlyError(error.message);
-  return data as string;
+  const id = data as string;
+
+  // Le chant existe : on lui rattache son audio. Si cela echoue, le chant reste enregistre.
+  let audioError: string | null = null;
+  if (input.audio) {
+    try {
+      await attachAudio(id, input.audio);
+    } catch (e) {
+      audioError = e instanceof Error ? e.message : "L'audio n'a pas pu être rattaché.";
+    }
+  }
+  return { id, audioError };
 }
 
 /** Un gestionnaire valide ou refuse un chant en attente. Le refus demande un motif. */
@@ -328,4 +388,77 @@ export async function fetchChoices(): Promise<{ categories: Category[]; rhythms:
     categories: (catRes.data ?? []) as Category[],
     rhythms: (rhyRes.data ?? []) as Rhythm[],
   };
+}
+
+// ---------------------------------------------------------------------
+// Audio
+// ---------------------------------------------------------------------
+
+const AUDIO_BUCKET = 'song-audio';
+
+const MIME_BY_EXT: Record<string, string> = {
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  opus: 'audio/ogg',
+  amr: 'audio/amr',
+  flac: 'audio/flac',
+};
+
+function extensionOf(name: string): string {
+  const ext = name.split('.').pop()?.toLowerCase() ?? '';
+  return /^[a-z0-9]{2,5}$/.test(ext) ? ext : 'mp3';
+}
+
+/** Envoie le fichier dans le stockage prive. Le chemin est unique : userId/horodatage-aleatoire.ext */
+export async function uploadSongAudio(userId: string, file: PickedAudio): Promise<UploadedAudio> {
+  if (file.size && file.size > MAX_AUDIO_BYTES) {
+    throw new Error('Fichier trop lourd : 30 Mo maximum.');
+  }
+
+  const ext = extensionOf(file.name);
+  const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+
+  let body: ArrayBuffer;
+  try {
+    body = await (await fetch(file.uri)).arrayBuffer();
+  } catch {
+    throw new Error('Impossible de lire le fichier choisi.');
+  }
+  if (body.byteLength > MAX_AUDIO_BYTES) {
+    throw new Error('Fichier trop lourd : 30 Mo maximum.');
+  }
+
+  const { error } = await supabase.storage.from(AUDIO_BUCKET).upload(path, body, {
+    contentType: file.mimeType?.startsWith('audio/') ? file.mimeType : (MIME_BY_EXT[ext] ?? 'audio/mpeg'),
+    upsert: false,
+  });
+  if (error) throw friendlyError(error.message);
+
+  return { path, title: file.name, size: body.byteLength };
+}
+
+/** Rattache un fichier deja envoye a un chant (table song_media). */
+export async function attachAudio(songId: string, audio: UploadedAudio): Promise<void> {
+  const { data: auth } = await supabase.auth.getUser();
+  const { error } = await supabase.from('song_media').insert({
+    song_id: songId,
+    media_type: 'audio_reference',
+    storage_path: audio.path,
+    title: audio.title,
+    file_size_bytes: audio.size,
+    uploaded_by: auth.user?.id ?? null,
+  });
+  if (error) throw friendlyError(error.message);
+}
+
+/** Lien temporaire (1 heure) pour ecouter un audio du bucket prive. */
+export async function getAudioUrl(path: string): Promise<string> {
+  const { data, error } = await supabase.storage.from(AUDIO_BUCKET).createSignedUrl(path, 3600);
+  if (error || !data?.signedUrl) {
+    throw friendlyError(error?.message ?? 'Audio introuvable.');
+  }
+  return data.signedUrl;
 }

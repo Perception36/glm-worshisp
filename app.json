@@ -32,7 +32,12 @@
       ],
       "expo-secure-store",
       "expo-sqlite",
-      "expo-audio"
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "GLM Worship utilise le micro pour enregistrer un chant proposé."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -15,6 +15,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { radius, spacing, useTheme } from '../../src/constants/theme';
 import { fetchSong, reviewSong, type SectionType, type SongDetail } from '../../src/lib/songs';
 import { CategoryPill, RhythmPill, StatusBadge } from '../../src/components/SongPills';
+import AudioPlayer from '../../src/components/AudioPlayer';
 import { selectCanManageLibrary, useSessionStore } from '../../src/stores/sessionStore';
 
 const SECTION_LABELS: Record<SectionType, string> = {
@@ -272,6 +273,11 @@ export default function SongViewScreen() {
                 </View>
               ))}
             </View>
+          ) : null}
+
+          {/* Audio : lecture avant validation, ou ecoute simple */}
+          {song.audio ? (
+            <AudioPlayer path={song.audio.storage_path} title={song.audio.title} />
           ) : null}
 
           {/* Paroles par sections */}

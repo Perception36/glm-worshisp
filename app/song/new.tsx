@@ -15,23 +15,27 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { radius, spacing, useTheme } from '../../src/constants/theme';
 import {
   MAX_AUDIO_BYTES,
   fetchChoices,
+  fetchSong,
   findSimilarSongs,
   submitSong,
+  updateSong,
   uploadSongAudio,
+  type AudioChange,
   type Category,
   type PickedAudio,
   type Rhythm,
   type SectionType,
   type SimilarSong,
+  type SongDetail,
   type UploadedAudio,
 } from '../../src/lib/songs';
 import { rhythmColor } from '../../src/components/SongPills';
-import { UriPlayer } from '../../src/components/AudioPlayer';
+import AudioPlayer, { UriPlayer } from '../../src/components/AudioPlayer';
 import VoiceRecorder from '../../src/components/VoiceRecorder';
 import { selectCanManageLibrary, useSessionStore } from '../../src/stores/sessionStore';
 
@@ -157,6 +161,14 @@ export default function NewSongScreen() {
   const router = useRouter();
   const canManage = useSessionStore(selectCanManageLibrary);
 
+  // Mode modification : l'ecran est ouvert avec ?id=... (route /song/edit)
+  const { id: editId } = useLocalSearchParams<{ id?: string }>();
+  const isEdit = !!editId;
+  const [editing, setEditing] = useState<SongDetail | null>(null);
+  const [loadingSong, setLoadingSong] = useState(isEdit);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [keepExisting, setKeepExisting] = useState(true);
+
   const [categories, setCategories] = useState<Category[]>([]);
   const [rhythms, setRhythms] = useState<Rhythm[]>([]);
   const [choicesError, setChoicesError] = useState<string | null>(null);
@@ -199,6 +211,45 @@ export default function NewSongScreen() {
     };
   }, []);
 
+  // Mode modification : on charge le chant et on prerempli le formulaire
+  useEffect(() => {
+    if (!editId) return;
+    let cancelled = false;
+    setLoadingSong(true);
+    fetchSong(editId)
+      .then((song) => {
+        if (cancelled) return;
+        if (!song) {
+          setLoadError('Chant introuvable.');
+          return;
+        }
+        setEditing(song);
+        setTitle(song.title);
+        setArtist(song.artist ?? '');
+        setComposer(song.composer ?? '');
+        setCategoryId(song.category?.id ?? null);
+        setRhythmIds(song.rhythms.map((r) => r.id));
+        setKeySignature(song.key_signature ?? '');
+        setTempoText(song.tempo ? String(song.tempo) : '');
+        const drafts: DraftSection[] = song.sections.map((s, i) => ({
+          key: i + 1,
+          type: s.section_type,
+          content: s.content,
+        }));
+        nextKey.current = drafts.length + 1;
+        if (drafts.length > 0) setSections(drafts);
+      })
+      .catch((e) => {
+        if (!cancelled) setLoadError(e instanceof Error ? e.message : 'Chargement impossible.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSong(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editId]);
+
   // Detection de doublons : on cherche 0,5 s apres la derniere frappe
   useEffect(() => {
     const q = title.trim();
@@ -210,7 +261,7 @@ export default function NewSongScreen() {
     const timer = setTimeout(() => {
       findSimilarSongs(q)
         .then((res) => {
-          if (!cancelled) setSimilar(res);
+          if (!cancelled) setSimilar(res.filter((s) => s.id !== editId));
         })
         .catch(() => {
           if (!cancelled) setSimilar([]);
@@ -220,7 +271,7 @@ export default function NewSongScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [title]);
+  }, [title, editId]);
 
   const toggleRhythm = (id: string) =>
     setRhythmIds((prev) => (prev.includes(id) ? prev.filter((r) => r !== id) : [...prev, id]));
@@ -272,6 +323,20 @@ export default function NewSongScreen() {
     return null;
   };
 
+  const buildInput = () => ({
+    title: title.trim(),
+    artist: artist.trim(),
+    composer: composer.trim(),
+    categoryId,
+    language: 'Français',
+    keySignature: keySignature.trim(),
+    tempo: tempoText.trim() ? Number(tempoText.trim()) : null,
+    rhythmIds,
+    sections: sections
+      .filter((s) => s.content.trim())
+      .map((s) => ({ type: s.type, content: s.content.trim() })),
+  });
+
   const submit = async () => {
     if (busy) return;
     const problem = validate();
@@ -293,6 +358,23 @@ export default function NewSongScreen() {
           uploaded = await uploadSongAudio(userId, audio);
           uploadedRef.current = { uri: audio.uri, file: uploaded };
         }
+      }
+
+      // Modification d'un chant existant
+      if (editId) {
+        const change: AudioChange = uploaded
+          ? { kind: 'replace', file: uploaded }
+          : editing?.audio && !keepExisting
+            ? { kind: 'remove' }
+            : { kind: 'keep' };
+        setPhase('save');
+        const newStatus = await updateSong(editId, buildInput(), change);
+        if (newStatus === 'pending' && editing?.status === 'rejected') {
+          Alert.alert('Chant renvoyé', 'Ton chant corrigé a été renvoyé aux leaders pour validation.');
+        }
+        if (canManage) router.replace({ pathname: '/song/view', params: { id: editId } });
+        else router.replace('/song/proposals');
+        return;
       }
 
       // 2) le chant, avec son audio
@@ -333,6 +415,52 @@ export default function NewSongScreen() {
 
   const principal = rhythms.find((r) => r.id === rhythmIds[0]);
 
+  if (isEdit && (loadingSong || loadError)) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: c.background }} edges={['top']}>
+        <View style={{ padding: spacing.md }}>
+          <Pressable
+            onPress={goBack}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Retour"
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              backgroundColor: c.card,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="chevron-back" size={22} color={c.text} />
+          </Pressable>
+        </View>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg, gap: spacing.md }}>
+          {loadError ? (
+            <>
+              <Ionicons name="alert-circle-outline" size={40} color={c.danger} />
+              <Text style={{ color: c.text, fontSize: 15, textAlign: 'center' }}>{loadError}</Text>
+            </>
+          ) : (
+            <ActivityIndicator size="large" color={c.primary} />
+          )}
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const isRejectedOwner = isEdit && editing?.status === 'rejected' && !canManage;
+  const submitLabel = isEdit
+    ? canManage
+      ? 'Enregistrer les modifications'
+      : isRejectedOwner
+        ? 'Corriger et renvoyer'
+        : 'Enregistrer'
+    : canManage
+      ? 'Publier le chant'
+      : 'Envoyer pour validation';
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.background }} edges={['top']}>
       <View
@@ -362,7 +490,7 @@ export default function NewSongScreen() {
           <Ionicons name="chevron-back" size={22} color={c.text} />
         </Pressable>
         <Text style={{ color: c.text, fontSize: 20, fontWeight: '800' }}>
-          {canManage ? 'Ajouter un chant' : 'Proposer un chant'}
+          {isEdit ? 'Modifier le chant' : canManage ? 'Ajouter un chant' : 'Proposer un chant'}
         </Text>
       </View>
 
@@ -388,9 +516,15 @@ export default function NewSongScreen() {
           >
             <Ionicons name="information-circle-outline" size={20} color={c.accentSoft} />
             <Text style={{ color: c.text, flex: 1, fontSize: 14 }}>
-              {canManage
-                ? 'En tant que responsable, ton chant sera publié tout de suite.'
-                : 'Ton chant sera envoyé aux leaders. Il apparaîtra dans la bibliothèque une fois validé.'}
+              {isRejectedOwner
+                ? `Ce chant a été refusé${editing?.review_comment ? ` : « ${editing.review_comment} »` : ''}. Corrige-le puis renvoie-le aux leaders.`
+                : isEdit
+                  ? canManage
+                    ? 'Tes modifications seront enregistrées tout de suite.'
+                    : "Tu peux modifier ton chant tant qu'il n'est pas validé."
+                  : canManage
+                    ? 'En tant que responsable, ton chant sera publié tout de suite.'
+                    : 'Ton chant sera envoyé aux leaders. Il apparaîtra dans la bibliothèque une fois validé.'}
             </Text>
           </View>
 
@@ -671,6 +805,20 @@ export default function NewSongScreen() {
                 <Ionicons name="close-circle" size={24} color={c.textSecondary} />
               </Pressable>
             </View>
+          ) : isEdit && editing?.audio && keepExisting ? (
+            <View style={{ gap: spacing.sm }}>
+              <AudioPlayer path={editing.audio.storage_path} title={editing.audio.title} />
+              <Pressable
+                onPress={() => setKeepExisting(false)}
+                disabled={busy}
+                hitSlop={8}
+                style={{ alignSelf: 'flex-start' }}
+              >
+                <Text style={{ color: c.danger, fontSize: 13, fontWeight: '700' }}>
+                  Retirer ou remplacer cet audio
+                </Text>
+              </Pressable>
+            </View>
           ) : (
             <View style={{ gap: spacing.sm }}>
               {!recording ? (
@@ -774,7 +922,7 @@ export default function NewSongScreen() {
                 </View>
               ) : (
                 <Text style={{ color: c.onPrimary, fontSize: 17, fontWeight: '700' }}>
-                  {canManage ? 'Publier le chant' : 'Envoyer pour validation'}
+                  {submitLabel}
                 </Text>
               )}
             </LinearGradient>

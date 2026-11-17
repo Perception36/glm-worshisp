@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { radius, spacing, useTheme } from '../../src/constants/theme';
 import { fetchSong, reviewSong, type SectionType, type SongDetail } from '../../src/lib/songs';
 import { CategoryPill, RhythmPill, StatusBadge } from '../../src/components/SongPills';
@@ -33,6 +33,7 @@ export default function SongViewScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const canManage = useSessionStore(selectCanManageLibrary);
+  const userId = useSessionStore((s) => s.profile?.id ?? null);
 
   const [song, setSong] = useState<SongDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -57,9 +58,14 @@ export default function SongViewScreen() {
     }
   }, [id]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  // Au retour sur la fiche (apres une modification par exemple), elle se met a jour sans spinner
+  const loadedOnce = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      void load(loadedOnce.current);
+      loadedOnce.current = true;
+    }, [load]),
+  );
 
   const decide = async (decision: 'approve' | 'reject') => {
     if (!song || reviewBusy) return;
@@ -79,6 +85,15 @@ export default function SongViewScreen() {
     } finally {
       setReviewBusy(false);
     }
+  };
+
+  const isOwner = !!song && !!userId && song.proposed_by === userId;
+  const canEdit =
+    !!song && (canManage || (isOwner && (song.status === 'pending' || song.status === 'rejected')));
+  const isRejectedOwner = !!song && isOwner && !canManage && song.status === 'rejected';
+
+  const openEdit = () => {
+    if (song) router.push({ pathname: '/song/edit', params: { id: song.id } });
   };
 
   const goBack = () => {
@@ -132,6 +147,30 @@ export default function SongViewScreen() {
         >
           <Ionicons name="chevron-back" size={22} color={c.text} />
         </Pressable>
+
+        {canEdit && !loading && !error ? (
+          <Pressable
+            onPress={openEdit}
+            accessibilityRole="button"
+            accessibilityLabel="Modifier le chant"
+            style={({ pressed }) => ({
+              marginLeft: 'auto',
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              height: 40,
+              paddingHorizontal: spacing.md,
+              borderRadius: radius.pill,
+              backgroundColor: c.card,
+              borderWidth: 1,
+              borderColor: c.border,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <Ionicons name="create-outline" size={18} color={c.primary} />
+            <Text style={{ color: c.text, fontSize: 14, fontWeight: '700' }}>Modifier</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       {loading ? (
@@ -210,6 +249,25 @@ export default function SongViewScreen() {
               ) : null}
               {song.status === 'rejected' && song.review_comment ? (
                 <Text style={{ color: c.text, fontSize: 14 }}>Motif : {song.review_comment}</Text>
+              ) : null}
+              {isRejectedOwner ? (
+                <Pressable
+                  onPress={openEdit}
+                  accessibilityRole="button"
+                  style={({ pressed }) => ({
+                    marginTop: spacing.sm,
+                    height: 46,
+                    borderRadius: radius.pill,
+                    backgroundColor: c.primary,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: pressed ? 0.85 : 1,
+                  })}
+                >
+                  <Text style={{ color: c.onPrimary, fontSize: 15, fontWeight: '800' }}>
+                    Corriger et renvoyer
+                  </Text>
+                </Pressable>
               ) : null}
             </View>
           ) : null}

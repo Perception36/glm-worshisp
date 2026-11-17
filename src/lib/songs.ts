@@ -70,6 +70,8 @@ export interface SongDetail extends SongListItem {
   status: SongStatus;
   review_comment: string | null;
   proposer_name: string | null;
+  /** Identifiant du membre qui a propose le chant. */
+  proposed_by: string | null;
   audio: SongAudio | null;
 }
 
@@ -212,7 +214,7 @@ export async function fetchSong(id: string): Promise<SongDetail | null> {
   const { data, error } = await supabase
     .from('songs')
     .select(
-      `${LIST_SELECT}, composer, language, status, review_comment,
+      `${LIST_SELECT}, composer, language, status, review_comment, proposed_by,
        proposer:profiles!songs_proposed_by_fkey ( full_name ),
        song_sections ( id, section_type, content, position ),
        song_media ( id, media_type, storage_path, title, duration_seconds, file_size_bytes )`,
@@ -229,6 +231,7 @@ export async function fetchSong(id: string): Promise<SongDetail | null> {
     language: string | null;
     status: SongStatus;
     review_comment: string | null;
+    proposed_by: string | null;
     proposer: { full_name: string } | { full_name: string }[] | null;
     song_sections: SongSection[] | null;
     song_media:
@@ -257,6 +260,7 @@ export async function fetchSong(id: string): Promise<SongDetail | null> {
     status: raw.status,
     review_comment: raw.review_comment,
     proposer_name: one(raw.proposer)?.full_name ?? null,
+    proposed_by: raw.proposed_by,
     sections: [...(raw.song_sections ?? [])].sort((a, b) => a.position - b.position),
   };
 }
@@ -317,6 +321,44 @@ export async function reviewSong(
     p_comment: comment ?? null,
   });
   if (error) throw friendlyError(error.message);
+}
+
+/** Ce qu'on fait de l'audio existant quand on modifie un chant. */
+export type AudioChange =
+  | { kind: 'keep' }
+  | { kind: 'remove' }
+  | { kind: 'replace'; file: UploadedAudio };
+
+/**
+ * Modifie un chant. Un chant refuse, corrige par son auteur, repasse « en attente ».
+ * Renvoie le statut du chant apres modification.
+ */
+export async function updateSong(
+  songId: string,
+  input: Omit<SongInput, 'audio'>,
+  audio: AudioChange,
+): Promise<SongStatus> {
+  const p_audio =
+    audio.kind === 'keep'
+      ? null
+      : audio.kind === 'remove'
+        ? { remove: true }
+        : { path: audio.file.path, title: audio.file.title, size: audio.file.size };
+
+  const { data, error } = await supabase.rpc('update_song', {
+    p_song_id: songId,
+    p_title: input.title,
+    p_artist: input.artist,
+    p_composer: input.composer,
+    p_category_id: input.categoryId,
+    p_key: input.keySignature,
+    p_tempo: input.tempo,
+    p_rhythm_ids: input.rhythmIds,
+    p_sections: input.sections,
+    p_audio,
+  });
+  if (error) throw friendlyError(error.message);
+  return data as SongStatus;
 }
 
 const PROPOSAL_SELECT = `
@@ -461,4 +503,12 @@ export async function getAudioUrl(path: string): Promise<string> {
     throw friendlyError(error?.message ?? 'Audio introuvable.');
   }
   return data.signedUrl;
+}
+
+/** Colonnes a demander pour pouvoir lire un chant avec parseSongRow. */
+export const SONG_ROW_SELECT = LIST_SELECT;
+
+/** Transforme une ligne de chant (renvoyee par Supabase avec SONG_ROW_SELECT) en SongListItem. */
+export function parseSongRow(raw: unknown): SongListItem {
+  return toListItem(raw as RawSong);
 }

@@ -167,6 +167,21 @@ export default function ProfileScreen() {
           />
         ) : null}
 
+        {isLeader ? (
+          <Row
+            icon="color-palette-outline"
+            label="Catégories et rythmes"
+            hint="Ajouter, renommer, colorer, désactiver"
+            onPress={() => router.push('/choices')}
+          />
+        ) : null}
+        <Row
+          icon="key-outline"
+          label="Changer le mot de passe"
+          hint="Modifier mon mot de passe de connexion"
+          onPress={() => router.push('/change-password')}
+        />
+
         <Pressable
           onPress={() => void handleSignOut()}
           accessibilityRole="button"

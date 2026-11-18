@@ -13,6 +13,8 @@ export default function RootLayout() {
   const initialize = useSessionStore((s) => s.initialize);
   const isInitializing = useSessionStore((s) => s.isInitializing);
 
+  // On cache l'ecran de demarrage des le premier affichage :
+  // l'ecran de chargement ci-dessous prend le relais.
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
   }, []);
@@ -31,12 +33,14 @@ export default function RootLayout() {
           backgroundColor: theme.colors.background,
         }}
       >
-        <StatusBar style="light" />
+        <StatusBar style={theme.mode === 'dark' ? 'light' : 'dark'} />
         <ActivityIndicator size="large" color={theme.colors.primary} />
       </View>
     );
   }
 
+  // Les deux groupes d'ecrans existent toujours. C'est chaque groupe
+  // (_layout de (auth) et de (tabs)) qui redirige selon l'etat de connexion.
   return (
     <>
       <StatusBar style={theme.mode === 'dark' ? 'light' : 'dark'} />

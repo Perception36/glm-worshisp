@@ -1,3 +1,5 @@
+import { useColorScheme } from 'react-native';
+
 // Systeme de themes de GLM Worship.
 // Un theme est un simple objet de donnees : les ecrans lisent les couleurs
 // par leur nom via useTheme(), sans jamais ecrire de couleur en dur.
@@ -80,9 +82,10 @@ export const builtInThemes: Theme[] = [glmFlamme, glmAube];
 export const defaultTheme = glmFlamme;
 
 /**
- * Pour l'instant : toujours le theme par defaut (GLM Flamme).
- * Plus tard : lira le theme actif depuis un themeStore.
+ * Suit le reglage du telephone : mode clair -> GLM Aube, mode sombre -> GLM Flamme.
+ * Plus tard : un themeStore pourra permettre un choix manuel.
  */
 export function useTheme(): Theme {
-  return defaultTheme;
+  const scheme = useColorScheme();
+  return scheme === 'light' ? glmAube : glmFlamme;
 }

@@ -208,3 +208,23 @@ export async function setPointsRule(status: AttendanceStatus, points: number): P
   const { error } = await supabase.rpc('leader_set_points_rule', { p_status: status, p_points: points });
   if (error) fail(error.message);
 }
+
+// ---------------------------------------------------------------------
+// Liste de chants liee a l'activite + evaluations (etape B)
+// ---------------------------------------------------------------------
+
+function failB(message: string): never {
+  const m = message.toLowerCase();
+  if (m.includes('could not find the function')) {
+    throw new Error("Le script SQL 013 n'a pas été exécuté dans Supabase.");
+  }
+  return fail(message);
+}
+
+export async function setActivityCompilation(activityId: string, compilationId: string | null): Promise<void> {
+  const { error } = await supabase.rpc('set_activity_compilation', {
+    p_activity_id: activityId,
+    p_compilation_id: compilationId,
+  });
+  if (error) failB(error.message);
+}

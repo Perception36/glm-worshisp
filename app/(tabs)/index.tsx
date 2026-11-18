@@ -265,6 +265,43 @@ export default function HomeScreen() {
               />
             ) : null}
 
+            {data.toEvaluate.length > 0 ? (
+              <ActionCard
+                icon="star-outline"
+                tone="primary"
+                title={`${data.toEvaluate.length} ${plural(data.toEvaluate.length, 'liste à évaluer', 'listes à évaluer')}`}
+                hint={`${data.toEvaluate[0].title}${data.toEvaluate[0].author_name ? ` · par ${data.toEvaluate[0].author_name}` : ''}`}
+                onPress={() =>
+                  router.push({
+                    pathname: '/compilation/view',
+                    params: { id: data.toEvaluate[0].compilation_id },
+                  })
+                }
+              />
+            ) : null}
+            {data.latestExecution ? (
+              <ActionCard
+                icon="ribbon-outline"
+                tone="primary"
+                title={
+                  data.latestExecution.eval_count > 0
+                    ? `Ta dernière liste : ${String(data.latestExecution.avg_score).replace('.', ',')}/10`
+                    : 'Ta dernière liste : pas encore évaluée'
+                }
+                hint={
+                  data.latestExecution.eval_count > 0
+                    ? `${data.latestExecution.eval_count} avis · ${data.latestExecution.suggestion_count} suggestion(s)`
+                    : data.latestExecution.title
+                }
+                onPress={() =>
+                  router.push({
+                    pathname: '/compilation/view',
+                    params: { id: data.latestExecution?.compilation_id ?? '' },
+                  })
+                }
+              />
+            ) : null}
+
             {/* Prochain programme */}
             <SectionTitle>Prochain programme</SectionTitle>
             {data.nextProgram ? (

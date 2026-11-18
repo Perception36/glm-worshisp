@@ -128,7 +128,7 @@ interface RawSummary {
 
 const SUMMARY_SELECT = `
   id, title, description, program_date, program_type, is_shared, created_by,
-  author:profiles ( full_name ),
+  author:profiles!created_by ( full_name ),
   compilation_items ( count )
 `;
 

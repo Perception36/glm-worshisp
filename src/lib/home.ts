@@ -1,6 +1,12 @@
 import { supabase } from './supabase';
 import { SONG_ROW_SELECT, fetchPendingCount, parseSongRow, type SongListItem } from './songs';
 import { fetchCompilations, toIsoDate, type CompilationSummary } from './compilations';
+import {
+  fetchMyLatestRated,
+  fetchPendingRatings,
+  type LatestRated,
+  type PendingRating,
+} from './ratings';
 
 export interface HomeData {
   /** Chants valides dans la bibliotheque. */
@@ -15,6 +21,10 @@ export interface HomeData {
   nextProgram: CompilationSummary | null;
   /** Les derniers chants valides. */
   recent: SongListItem[];
+  /** Executions de listes que je peux encore evaluer. */
+  toEvaluate: PendingRating[];
+  /** Ma derniere liste executee en tant que lead, avec sa note. */
+  latestExecution: LatestRated | null;
 }
 
 /** Lance une requete ; en cas d'echec, renvoie la valeur de repli et le signale. */
@@ -84,15 +94,17 @@ export async function fetchHome(userId: string, canManage: boolean): Promise<Hom
     return upcoming[0] ?? null;
   };
 
-  const [songCount, pendingToReview, mine, nextProgram, recent] = await Promise.all([
+  const [songCount, pendingToReview, mine, nextProgram, recent, toEvaluate, latestExecution] = await Promise.all([
     safe(countQuery(), 0, failures),
     canManage ? safe(fetchPendingCount(), 0, failures) : Promise.resolve(0),
     safe(mineQuery(), { pending: 0, rejected: 0 }, failures),
     safe(programQuery(), null as CompilationSummary | null, failures),
     safe(recentQuery(), [] as SongListItem[], failures),
+    safe(fetchPendingRatings(), [] as PendingRating[], failures),
+    safe(fetchMyLatestRated(), null as LatestRated | null, failures),
   ]);
 
-  const total = canManage ? 5 : 4;
+  const total = canManage ? 7 : 6;
   if (failures.length >= total) {
     const message = failures[0];
     throw new Error(
@@ -109,5 +121,7 @@ export async function fetchHome(userId: string, canManage: boolean): Promise<Hom
     myRejected: mine.rejected,
     nextProgram,
     recent,
+    toEvaluate,
+    latestExecution,
   };
 }

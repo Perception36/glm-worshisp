@@ -22,7 +22,8 @@ import {
   type CompilationDetail,
 } from '../../src/lib/compilations';
 import { CategoryPill, RhythmPill } from '../../src/components/SongPills';
-import { useSessionStore } from '../../src/stores/sessionStore';
+import CompilationEvaluation from '../../src/components/CompilationEvaluation';
+import { selectIsLeader, useSessionStore } from '../../src/stores/sessionStore';
 
 function buildShareText(comp: CompilationDetail): string {
   const lines: string[] = [`GLM Worship · ${comp.title}`];
@@ -44,6 +45,7 @@ export default function CompilationViewScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const userId = useSessionStore((s) => s.profile?.id ?? null);
+  const isLeader = useSessionStore(selectIsLeader);
 
   const [comp, setComp] = useState<CompilationDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -349,6 +351,9 @@ export default function CompilationViewScreen() {
               </Pressable>
             ))
           )}
+
+          {/* Evaluation */}
+          <CompilationEvaluation compilationId={comp.id} isLeader={isLeader} />
 
           {/* Reglages du proprietaire */}
           {isOwner ? (

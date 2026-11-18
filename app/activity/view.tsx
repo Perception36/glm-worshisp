@@ -22,6 +22,7 @@ import {
 } from '../../src/lib/activities';
 import { formatLongDate } from '../../src/lib/compilations';
 import { fetchMembers, type Member } from '../../src/lib/members';
+import ActivityExecution from '../../src/components/ActivityExecution';
 import { selectIsLeader, useSessionStore } from '../../src/stores/sessionStore';
 
 type Marks = Record<string, AttendanceStatus | null>;
@@ -119,6 +120,26 @@ export default function ActivityViewScreen() {
       Alert.alert('Erreur', e instanceof Error ? e.message : 'Enregistrement impossible.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const markDone = async () => {
+    if (!activity) return;
+    try {
+      await saveActivity({
+        id: activity.id,
+        title: activity.title,
+        kind: activity.kind,
+        date: activity.activity_date,
+        time: activity.start_time ?? '',
+        location: activity.location ?? '',
+        notes: activity.notes ?? '',
+        leadId: activity.lead_id,
+        status: 'done',
+      });
+      await load();
+    } catch (e) {
+      Alert.alert('Erreur', e instanceof Error ? e.message : 'Modification impossible.');
     }
   };
 
@@ -225,18 +246,31 @@ export default function ActivityViewScreen() {
               {activity.notes ? (
                 <Text style={{ color: c.textSecondary, fontSize: 14, marginTop: 4 }}>{activity.notes}</Text>
               ) : null}
-              {activity.compilation_id ? (
-                <Pressable
-                  onPress={() =>
-                    router.push({ pathname: '/compilation/view', params: { id: activity.compilation_id as string } })
-                  }
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 }}
-                >
-                  <Ionicons name="musical-notes" size={16} color={c.primary} />
-                  <Text style={{ color: c.primary, fontSize: 14, fontWeight: '700' }}>Voir la liste de chants</Text>
-                </Pressable>
-              ) : null}
             </View>
+
+            <ActivityExecution
+              activity={activity}
+              userId={userId}
+              isLeader={isLeader}
+              onChanged={() => void load()}
+            />
+
+            {isLeader && activity.status === 'planned' ? (
+              <Pressable
+                onPress={() => void markDone()}
+                accessibilityRole="button"
+                style={{
+                  height: 48,
+                  borderRadius: radius.pill,
+                  borderWidth: 1.5,
+                  borderColor: c.primary,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={{ color: c.primary, fontSize: 15, fontWeight: '800' }}>Marquer comme terminée</Text>
+              </Pressable>
+            ) : null}
 
             {!isLeader ? (
               <View

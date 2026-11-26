@@ -45,7 +45,8 @@
         {
           "microphonePermission": "GLM Worship utilise le micro pour enregistrer un chant proposé."
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,

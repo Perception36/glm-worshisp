@@ -19,6 +19,7 @@ import { fetchHome, type HomeData } from '../../src/lib/home';
 import { formatLongDate, programLabel, toIsoDate } from '../../src/lib/compilations';
 import { monthLabel } from '../../src/lib/activities';
 import { formatValue, logProgress, type MonthReport } from '../../src/lib/plans';
+import { isReportObjective } from '../../src/lib/reports';
 import { CategoryPill, RhythmPill } from '../../src/components/SongPills';
 import {
   selectCanManageLibrary,
@@ -48,12 +49,14 @@ function MyMonthCard({
   isLeader,
   onOpenReport,
   onOpenPlan,
+  onOpenMyReport,
   onLogged,
 }: {
   report: MonthReport | null;
   isLeader: boolean;
   onOpenReport: () => void;
   onOpenPlan: () => void;
+  onOpenMyReport: () => void;
   onLogged: () => void;
 }) {
   const { colors: c } = useTheme();
@@ -139,7 +142,26 @@ function MyMonthCard({
               <Text style={{ color: c.textSecondary, fontSize: 12 }}>
                 {o.value === null ? '0' : formatValue(o.kind, o.value)} / {formatValue(o.kind, o.target)}
               </Text>
-              {o.kind === 'manual' ? (
+              {o.kind === 'manual' && isReportObjective(o.title) ? (
+                <Pressable
+                  onPress={onOpenMyReport}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Rédiger mon bilan mensuel"
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    borderRadius: radius.pill,
+                    backgroundColor: c.primary,
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                  }}
+                >
+                  <Ionicons name="create-outline" size={14} color={c.onPrimary} />
+                  <Text style={{ color: c.onPrimary, fontSize: 12, fontWeight: '800' }}>Rédiger</Text>
+                </Pressable>
+              ) : o.kind === 'manual' ? (
                 <Pressable
                   onPress={() => confirmLog(o.id, o.title)}
                   disabled={busyId === o.id}
@@ -381,6 +403,7 @@ export default function HomeScreen() {
               isLeader={isLeader}
               onOpenReport={() => router.push('/report')}
               onOpenPlan={() => router.push('/plan')}
+              onOpenMyReport={() => router.push('/my-report')}
               onLogged={() => void load('silent')}
             />
 

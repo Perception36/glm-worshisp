@@ -12,6 +12,7 @@ import {
   type HistoryRow,
   type MonthReport,
 } from '../src/lib/plans';
+import { isReportObjective } from '../src/lib/reports';
 
 function Bar({ pct, color, track }: { pct: number | null; color: string; track: string }) {
   return (
@@ -190,7 +191,16 @@ export default function ReportScreen() {
                   {o.description ? (
                     <Text style={{ color: c.text, fontSize: 13 }}>{o.description}</Text>
                   ) : null}
-                  {o.kind === 'manual' ? (
+                  {o.kind === 'manual' && !memberId && isReportObjective(o.title) ? (
+                    <Pressable
+                      onPress={() => router.push({ pathname: '/my-report', params: { y: String(year), m: String(month0) } })}
+                      accessibilityRole="button"
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+                    >
+                      <Ionicons name="create-outline" size={18} color={c.primary} />
+                      <Text style={{ color: c.primary, fontSize: 14, fontWeight: '800' }}>Rédiger et envoyer mon bilan</Text>
+                    </Pressable>
+                  ) : o.kind === 'manual' ? (
                     <Pressable
                       onPress={() =>
                         router.push({

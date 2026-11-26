@@ -30,6 +30,7 @@ import {
   type ObjectiveKind,
   type ObjectiveRow,
 } from '../src/lib/plans';
+import { isReportObjective } from '../src/lib/reports';
 import { selectIsLeader, useSessionStore } from '../src/stores/sessionStore';
 
 function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
@@ -601,7 +602,16 @@ export default function PlanScreen() {
                     {o.description ? (
                       <Text style={{ color: c.text, fontSize: 14 }}>{o.description}</Text>
                     ) : null}
-                    {o.kind === 'manual' ? (
+                    {o.kind === 'manual' && isReportObjective(o.title) ? (
+                      <Pressable
+                        onPress={() => router.push({ pathname: '/my-report', params: { y: String(year), m: String(month0) } })}
+                        accessibilityRole="button"
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}
+                      >
+                        <Ionicons name="create-outline" size={18} color={c.primary} />
+                        <Text style={{ color: c.primary, fontSize: 14, fontWeight: '800' }}>Rédiger et envoyer mon bilan</Text>
+                      </Pressable>
+                    ) : o.kind === 'manual' ? (
                       <Pressable
                         onPress={() =>
                           router.push({

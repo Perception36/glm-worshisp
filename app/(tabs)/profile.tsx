@@ -176,6 +176,20 @@ export default function ProfileScreen() {
           />
         ) : null}
         <Row
+          icon="wallet-outline"
+          label="Mes contributions"
+          hint="Ce que j'ai donné cette année et ce qu'il reste"
+          onPress={() => router.push('/finance')}
+        />
+        {isLeader ? (
+          <Row
+            icon="cash-outline"
+            label="Finances du ministère"
+            hint="Caisse, contributions de chacun, dépenses"
+            onPress={() => router.push('/finance-admin')}
+          />
+        ) : null}
+        <Row
           icon="key-outline"
           label="Changer le mot de passe"
           hint="Modifier mon mot de passe de connexion"

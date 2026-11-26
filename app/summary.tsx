@@ -18,6 +18,8 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { radius, spacing, useTheme } from '../src/constants/theme';
 import { monthLabel } from '../src/lib/activities';
 import { buildMonthlySummary, buildSummaryText, type MonthlySummary } from '../src/lib/summary';
+import { exportPdf } from '../src/lib/pdf';
+import { buildPlainHtml, fetchReportsStatus, type ReportStatusRow } from '../src/lib/reports';
 import { selectIsLeader, useSessionStore } from '../src/stores/sessionStore';
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
@@ -90,6 +92,8 @@ export default function SummaryScreen() {
     params.m !== undefined && params.m !== '' && !Number.isNaN(Number(params.m)) ? Number(params.m) : now.getMonth(),
   );
   const [summary, setSummary] = useState<MonthlySummary | null>(null);
+  const [reportsStatus, setReportsStatus] = useState<ReportStatusRow[] | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [positives, setPositives] = useState('');
@@ -103,6 +107,7 @@ export default function SummaryScreen() {
       if (!loadedOnce.current) setLoading(true);
       try {
         setSummary(await buildMonthlySummary(y, m));
+        setReportsStatus(await fetchReportsStatus(y, m).catch(() => null));
         setError(null);
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Chargement impossible.');
@@ -138,6 +143,17 @@ export default function SummaryScreen() {
       await Share.share({ message: text });
     } catch {
       Alert.alert('Partage', 'Impossible de partager le bilan.');
+    }
+  };
+
+  const exportSummaryPdf = async () => {
+    setPdfBusy(true);
+    try {
+      await exportPdf(buildPlainHtml(`Bilan du mois de ${monthLabel(year, month0)}`, text), 'Bilan du mois');
+    } catch (e) {
+      Alert.alert('Export impossible', e instanceof Error ? e.message : 'Réessaie.');
+    } finally {
+      setPdfBusy(false);
     }
   };
 
@@ -287,6 +303,36 @@ export default function SummaryScreen() {
                 </View>
               ) : null}
 
+              {reportsStatus ? (
+                <View
+                  style={{
+                    backgroundColor: c.card,
+                    borderRadius: radius.md,
+                    borderWidth: 1,
+                    borderColor: c.border,
+                    padding: spacing.md,
+                    gap: 6,
+                  }}
+                >
+                  <Text style={{ color: c.text, fontSize: 16, fontWeight: '800' }}>
+                    Bilans mensuels reçus : {reportsStatus.filter((r) => r.sent_at).length} / {reportsStatus.length}
+                  </Text>
+                  {reportsStatus.map((r) => (
+                    <View key={r.member_id} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                      <Ionicons
+                        name={r.sent_at ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={18}
+                        color={r.sent_at ? c.success : c.textSecondary}
+                      />
+                      <Text style={{ color: c.text, fontSize: 14, flex: 1 }}>{r.full_name}</Text>
+                      <Text style={{ color: c.textSecondary, fontSize: 12 }}>
+                        {r.sent_at ? new Date(r.sent_at).toLocaleDateString('fr-FR') : 'pas encore'}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
               {/* Texte a partager */}
               <Text style={{ color: c.text, fontSize: 18, fontWeight: '800', marginTop: spacing.sm }}>
                 Texte à partager
@@ -351,6 +397,32 @@ export default function SummaryScreen() {
               >
                 <Ionicons name="share-social-outline" size={20} color={c.onPrimary} />
                 <Text style={{ color: c.onPrimary, fontSize: 16, fontWeight: '800' }}>Partager (WhatsApp…)</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => void exportSummaryPdf()}
+                disabled={pdfBusy}
+                accessibilityRole="button"
+                style={{
+                  height: 50,
+                  borderRadius: radius.pill,
+                  borderWidth: 1.5,
+                  borderColor: c.border,
+                  flexDirection: 'row',
+                  gap: 8,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: pdfBusy ? 0.6 : 1,
+                }}
+              >
+                {pdfBusy ? (
+                  <ActivityIndicator color={c.primary} />
+                ) : (
+                  <>
+                    <Ionicons name="print-outline" size={20} color={c.primary} />
+                    <Text style={{ color: c.text, fontSize: 15, fontWeight: '700' }}>Exporter en PDF (imprimer)</Text>
+                  </>
+                )}
               </Pressable>
             </>
           )}

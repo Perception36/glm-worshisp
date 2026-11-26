@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Pressable,
   RefreshControl,
@@ -15,7 +16,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { radius, spacing, useTheme } from '../../src/constants/theme';
 import { fetchHome, type HomeData } from '../../src/lib/home';
-import { formatLongDate, programLabel } from '../../src/lib/compilations';
+import { formatLongDate, programLabel, toIsoDate } from '../../src/lib/compilations';
+import { monthLabel } from '../../src/lib/activities';
+import { formatValue, logProgress, type MonthReport } from '../../src/lib/plans';
 import { CategoryPill, RhythmPill } from '../../src/components/SongPills';
 import {
   selectCanManageLibrary,
@@ -36,6 +39,142 @@ function SectionTitle({ children }: { children: string }) {
     <Text style={{ color: c.text, fontSize: 18, fontWeight: '800', marginTop: spacing.sm }}>
       {children}
     </Text>
+  );
+}
+
+/** Rappel des objectifs du mois : taux, points et ce qu'il reste a faire. */
+function MyMonthCard({
+  report,
+  isLeader,
+  onOpenReport,
+  onOpenPlan,
+  onLogged,
+}: {
+  report: MonthReport | null;
+  isLeader: boolean;
+  onOpenReport: () => void;
+  onOpenPlan: () => void;
+  onLogged: () => void;
+}) {
+  const { colors: c } = useTheme();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const now = new Date();
+
+  if (!report || report.objectives.length === 0) {
+    if (!isLeader) return null;
+    return (
+      <ActionCard
+        icon="flag-outline"
+        tone="primary"
+        title="Aucun objectif pour ce mois"
+        hint="Définis le plan du mois pour que les ministres aient du travail à faire."
+        onPress={onOpenPlan}
+      />
+    );
+  }
+
+  const todo = report.objectives
+    .filter((o) => o.pct === null || o.pct < 100)
+    .sort((a, b) => (a.pct ?? -1) - (b.pct ?? -1))
+    .slice(0, 4);
+  const done = report.objectives.length - report.objectives.filter((o) => o.pct === null || o.pct < 100).length;
+  const rate = report.rate;
+  const rateColor = rate === null ? c.textSecondary : rate >= 75 ? c.success : rate >= 50 ? c.primary : c.danger;
+
+  const confirmLog = (id: string, title: string) => {
+    Alert.alert("J'ai fait", `Enregistrer 1 fois : « ${title} » ?`, [
+      { text: 'Annuler', style: 'cancel' },
+      {
+        text: 'Enregistrer',
+        onPress: () => {
+          setBusyId(id);
+          void logProgress(id, 1, '', toIsoDate(new Date()))
+            .then(onLogged)
+            .catch((e) => Alert.alert('Enregistrement impossible', e instanceof Error ? e.message : 'Réessaie.'))
+            .finally(() => setBusyId(null));
+        },
+      },
+    ]);
+  };
+
+  return (
+    <View
+      style={{
+        backgroundColor: c.card,
+        borderRadius: radius.lg,
+        borderWidth: 1,
+        borderColor: c.border,
+        padding: spacing.md,
+        gap: spacing.sm,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: c.textSecondary, fontSize: 12 }}>
+            Mes objectifs · {monthLabel(now.getFullYear(), now.getMonth())}
+          </Text>
+          <Text style={{ color: rateColor, fontSize: 34, fontWeight: '900' }}>
+            {rate === null ? '–' : `${rate} %`}
+          </Text>
+          <Text style={{ color: c.textSecondary, fontSize: 12 }}>
+            {done}/{report.objectives.length} atteints · {report.points} pt
+          </Text>
+        </View>
+        <Pressable onPress={onOpenReport} hitSlop={10} accessibilityRole="button">
+          <Text style={{ color: c.primary, fontSize: 14, fontWeight: '800' }}>Voir tout</Text>
+        </Pressable>
+      </View>
+
+      {todo.length === 0 ? (
+        <Text style={{ color: c.success, fontSize: 14, fontWeight: '700' }}>
+          Bravo, tous tes objectifs du mois sont atteints !
+        </Text>
+      ) : (
+        todo.map((o) => (
+          <View key={o.id} style={{ gap: 4 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+              <Text style={{ color: c.text, fontSize: 14, fontWeight: '700', flex: 1 }} numberOfLines={1}>
+                {o.title}
+              </Text>
+              <Text style={{ color: c.textSecondary, fontSize: 12 }}>
+                {o.value === null ? '0' : formatValue(o.kind, o.value)} / {formatValue(o.kind, o.target)}
+              </Text>
+              {o.kind === 'manual' ? (
+                <Pressable
+                  onPress={() => confirmLog(o.id, o.title)}
+                  disabled={busyId === o.id}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`J'ai fait : ${o.title}`}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    borderRadius: radius.pill,
+                    backgroundColor: c.primary,
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                    opacity: busyId === o.id ? 0.6 : 1,
+                  }}
+                >
+                  <Ionicons name="add" size={14} color={c.onPrimary} />
+                  <Text style={{ color: c.onPrimary, fontSize: 12, fontWeight: '800' }}>J'ai fait</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            <View style={{ height: 6, borderRadius: 3, backgroundColor: c.cardElevated, overflow: 'hidden' }}>
+              <View
+                style={{
+                  height: 6,
+                  width: `${Math.max(0, Math.min(100, o.pct ?? 0))}%`,
+                  backgroundColor: c.primary,
+                }}
+              />
+            </View>
+          </View>
+        ))
+      )}
+    </View>
   );
 }
 
@@ -236,6 +375,15 @@ export default function HomeScreen() {
           </View>
         ) : data ? (
           <>
+            {/* Rappel des objectifs du mois */}
+            <MyMonthCard
+              report={data.myMonth}
+              isLeader={isLeader}
+              onOpenReport={() => router.push('/report')}
+              onOpenPlan={() => router.push('/plan')}
+              onLogged={() => void load('silent')}
+            />
+
             {/* Ce qui attend l'utilisateur */}
             {canManage && data.pendingToReview > 0 ? (
               <ActionCard
@@ -265,6 +413,15 @@ export default function HomeScreen() {
               />
             ) : null}
 
+            {data.pendingClaims > 0 ? (
+              <ActionCard
+                icon="ribbon-outline"
+                tone="primary"
+                title={`${data.pendingClaims} ${plural(data.pendingClaims, 'déclaration à valider', 'déclarations à valider')}`}
+                hint="Objectifs et réalisations de groupe en attente."
+                onPress={() => router.push('/claims')}
+              />
+            ) : null}
             {data.toEvaluate.length > 0 ? (
               <ActionCard
                 icon="star-outline"
@@ -300,6 +457,45 @@ export default function HomeScreen() {
                   })
                 }
               />
+            ) : null}
+
+            {data.myGroup ? (
+              <Pressable
+                onPress={() => router.push({ pathname: '/group', params: { id: data.myGroup?.group_id ?? '' } })}
+                accessibilityRole="button"
+                accessibilityLabel={`Ouvrir mon groupe ${data.myGroup.name}`}
+                style={({ pressed }) => ({
+                  backgroundColor: c.card,
+                  borderRadius: radius.md,
+                  borderWidth: 1.5,
+                  borderColor: c.primary,
+                  padding: spacing.md,
+                  gap: 6,
+                  opacity: pressed ? 0.9 : 1,
+                })}
+              >
+                <Text style={{ color: c.primary, fontSize: 12, fontWeight: '900', letterSpacing: 0.6 }}>
+                  TON GROUPE CE MOIS
+                </Text>
+                <Text style={{ color: c.text, fontSize: 18, fontWeight: '800' }}>{data.myGroup.name}</Text>
+                {data.myGroup.mission ? (
+                  <Text style={{ color: c.textSecondary, fontSize: 13 }} numberOfLines={2}>
+                    {data.myGroup.mission}
+                  </Text>
+                ) : null}
+                {data.myGroup.objectives.items.length === 0 ? (
+                  <Text style={{ color: c.textSecondary, fontSize: 13 }}>Pas encore d'objectif pour ce groupe.</Text>
+                ) : (
+                  data.myGroup.objectives.items.map((o) => (
+                    <Text key={o.id} style={{ color: c.text, fontSize: 14 }}>
+                      • {o.title} : {o.value} / {o.target}
+                    </Text>
+                  ))
+                )}
+                <Text style={{ color: c.primary, fontSize: 13, fontWeight: '800' }}>
+                  Voir et ajouter une réalisation ›
+                </Text>
+              </Pressable>
             ) : null}
 
             {/* Prochain programme */}

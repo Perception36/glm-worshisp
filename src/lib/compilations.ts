@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { cached } from './offline';
 import { SONG_ROW_SELECT, parseSongRow, type SongListItem } from './songs';
 
 // ---------------------------------------------------------------------
@@ -160,7 +161,7 @@ function fail(message: string): Error {
 }
 
 /** Les listes de l'utilisateur et celles que les autres ont partagees. */
-export async function fetchCompilations(
+async function fetchCompilationsOnline(
   userId: string,
 ): Promise<{ mine: CompilationSummary[]; shared: CompilationSummary[] }> {
   const [mineRes, sharedRes] = await Promise.all([
@@ -191,7 +192,7 @@ export async function fetchCompilations(
 }
 
 /** Une liste avec ses chants dans l'ordre. Renvoie null si elle n'existe pas ou n'est pas visible. */
-export async function fetchCompilation(id: string): Promise<CompilationDetail | null> {
+async function fetchCompilationOnline(id: string): Promise<CompilationDetail | null> {
   const { data, error } = await supabase
     .from('compilations')
     .select(
@@ -257,4 +258,12 @@ export async function deleteCompilation(id: string): Promise<void> {
     .update({ deleted_at: new Date().toISOString() })
     .eq('id', id);
   if (error) throw fail(error.message);
+}
+
+export function fetchCompilations(userId: string): ReturnType<typeof fetchCompilationsOnline> {
+  return cached(`compilations:${userId}`, () => fetchCompilationsOnline(userId));
+}
+
+export function fetchCompilation(id: string): ReturnType<typeof fetchCompilationOnline> {
+  return cached(`compilation:${id}`, () => fetchCompilationOnline(id));
 }

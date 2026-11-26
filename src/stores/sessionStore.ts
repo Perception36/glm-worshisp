@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import * as SecureStore from 'expo-secure-store';
+import { clearOfflineCache } from '../lib/offline';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 
@@ -440,6 +441,7 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
     // 1. On vide l'etat tout de suite : l'ecran de connexion s'affiche sans attendre le reseau.
     set({ ...EMPTY_AUTH, error: null });
     await clearCachedProfile();
+    await clearOfflineCache();
 
     // 2. Fermeture de la session sur le telephone (scope "local" = ne depend pas d'Internet).
     //    Si le reseau est lent ou coupe, on abandonne apres 5 s au lieu de rester bloque.

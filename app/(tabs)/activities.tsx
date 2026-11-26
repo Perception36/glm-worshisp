@@ -252,10 +252,33 @@ export default function ActivitiesScreen() {
         </Text>
       </View>
 
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+        <ActionButton
+          icon="flag-outline"
+          label="Plan du mois"
+          onPress={() => router.push({ pathname: '/plan', params: { y: String(year), m: String(month0) } })}
+        />
+        <ActionButton
+          icon="stats-chart-outline"
+          label="Mon bilan"
+          onPress={() => router.push({ pathname: '/report', params: { y: String(year), m: String(month0) } })}
+        />
+        <ActionButton
+          icon="people-outline"
+          label="Groupes"
+          onPress={() => router.push({ pathname: '/groups', params: { y: String(year), m: String(month0) } })}
+        />
+      </View>
+
       {isLeader ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
           <ActionButton icon="add" label="Nouvelle activité" onPress={() => router.push('/activity/edit')} />
           <ActionButton icon="calendar-outline" label="Créer la semaine" onPress={addWeek} />
+          <ActionButton
+            icon="document-text-outline"
+            label="Bilan du mois"
+            onPress={() => router.push({ pathname: '/summary', params: { y: String(year), m: String(month0) } })}
+          />
           <ActionButton
             icon="trophy-outline"
             label="Classement"

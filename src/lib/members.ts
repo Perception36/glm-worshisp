@@ -39,3 +39,18 @@ export async function createInviteCode(kind: 'minister' | 'leader'): Promise<Inv
   if (error) throw new Error(error.message);
   return data as InviteCode;
 }
+
+/** Retire (archive), suspend ou reactive un membre ; son historique est garde (leaders). */
+export async function setMemberStatus(
+  memberId: string,
+  status: 'active' | 'suspended' | 'archived',
+): Promise<void> {
+  const { error } = await supabase.rpc('leader_set_member_status', { p_member_id: memberId, p_status: status });
+  if (error) throw new Error(error.message);
+}
+
+/** Supprime definitivement un membre (leaders). Refuse s'il a un historique protege. */
+export async function deleteMember(memberId: string): Promise<void> {
+  const { error } = await supabase.rpc('leader_delete_member', { p_member_id: memberId });
+  if (error) throw new Error(error.message);
+}

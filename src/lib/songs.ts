@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { cached } from './offline';
 
 // ---------------------------------------------------------------------
 // Types (correspondent aux tables songs, categories, rhythms, song_sections)
@@ -187,7 +188,7 @@ function toListItem(raw: RawSong): SongListItem {
 }
 
 /** Chants valides + listes de categories et de rythmes pour les filtres. */
-export async function fetchLibrary(): Promise<Library> {
+async function fetchLibraryOnline(): Promise<Library> {
   const [songsRes, catRes, rhyRes] = await Promise.all([
     supabase
       .from('songs')
@@ -210,7 +211,7 @@ export async function fetchLibrary(): Promise<Library> {
 }
 
 /** Un chant avec ses paroles par sections. Renvoie null s'il n'existe pas (ou n'est pas visible). */
-export async function fetchSong(id: string): Promise<SongDetail | null> {
+async function fetchSongOnline(id: string): Promise<SongDetail | null> {
   const { data, error } = await supabase
     .from('songs')
     .select(
@@ -511,4 +512,18 @@ export const SONG_ROW_SELECT = LIST_SELECT;
 /** Transforme une ligne de chant (renvoyee par Supabase avec SONG_ROW_SELECT) en SongListItem. */
 export function parseSongRow(raw: unknown): SongListItem {
   return toListItem(raw as RawSong);
+}
+
+export function fetchLibrary(): ReturnType<typeof fetchLibraryOnline> {
+  return cached('library', () => fetchLibraryOnline());
+}
+
+export function fetchSong(id: string): ReturnType<typeof fetchSongOnline> {
+  return cached(`song:${id}`, () => fetchSongOnline(id));
+}
+
+/** Supprime un chant (leaders) : il disparait de la bibliotheque et des listes. */
+export async function deleteSong(id: string): Promise<void> {
+  const { error } = await supabase.rpc('leader_delete_song', { p_id: id });
+  if (error) throw new Error(error.message);
 }

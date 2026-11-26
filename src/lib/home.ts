@@ -1,6 +1,9 @@
 import { supabase } from './supabase';
+import { cached } from './offline';
 import { SONG_ROW_SELECT, fetchPendingCount, parseSongRow, type SongListItem } from './songs';
 import { fetchCompilations, toIsoDate, type CompilationSummary } from './compilations';
+import { fetchPendingClaims, fetchReport, type MonthReport, type PendingClaim } from './plans';
+import { fetchMyGroup, fetchPendingAchievements, type MyGroup, type PendingAchievement } from './groups';
 import {
   fetchMyLatestRated,
   fetchPendingRatings,
@@ -25,6 +28,12 @@ export interface HomeData {
   toEvaluate: PendingRating[];
   /** Ma derniere liste executee en tant que lead, avec sa note. */
   latestExecution: LatestRated | null;
+  /** Declarations d'objectifs a valider (leaders). */
+  pendingClaims: number;
+  /** Mon groupe du mois avec la progression de ses objectifs. */
+  myGroup: MyGroup | null;
+  /** Mon bilan du mois en cours : taux, points, objectifs. */
+  myMonth: MonthReport | null;
 }
 
 /** Lance une requete ; en cas d'echec, renvoie la valeur de repli et le signale. */
@@ -45,7 +54,7 @@ async function safe<T>(
  * Tout ce qu'il faut pour l'accueil. Si une partie echoue, le reste s'affiche quand meme ;
  * l'erreur n'est levee que si TOUT a echoue (par exemple pas de reseau).
  */
-export async function fetchHome(userId: string, canManage: boolean): Promise<HomeData> {
+async function fetchHomeOnline(userId: string, canManage: boolean): Promise<HomeData> {
   const failures: string[] = [];
 
   const countQuery = async (): Promise<number> => {
@@ -94,7 +103,7 @@ export async function fetchHome(userId: string, canManage: boolean): Promise<Hom
     return upcoming[0] ?? null;
   };
 
-  const [songCount, pendingToReview, mine, nextProgram, recent, toEvaluate, latestExecution] = await Promise.all([
+  const [songCount, pendingToReview, mine, nextProgram, recent, toEvaluate, latestExecution, claims, achievements, myGroup, myMonth] = await Promise.all([
     safe(countQuery(), 0, failures),
     canManage ? safe(fetchPendingCount(), 0, failures) : Promise.resolve(0),
     safe(mineQuery(), { pending: 0, rejected: 0 }, failures),
@@ -102,9 +111,13 @@ export async function fetchHome(userId: string, canManage: boolean): Promise<Hom
     safe(recentQuery(), [] as SongListItem[], failures),
     safe(fetchPendingRatings(), [] as PendingRating[], failures),
     safe(fetchMyLatestRated(), null as LatestRated | null, failures),
+    safe(fetchPendingClaims(), [] as PendingClaim[], failures),
+    safe(fetchPendingAchievements(), [] as PendingAchievement[], failures),
+    safe(fetchMyGroup(new Date().getFullYear(), new Date().getMonth()), null as MyGroup | null, failures),
+    safe(fetchReport(new Date().getFullYear(), new Date().getMonth(), null), null as MonthReport | null, failures),
   ]);
 
-  const total = canManage ? 7 : 6;
+  const total = canManage ? 11 : 10;
   if (failures.length >= total) {
     const message = failures[0];
     throw new Error(
@@ -123,5 +136,12 @@ export async function fetchHome(userId: string, canManage: boolean): Promise<Hom
     recent,
     toEvaluate,
     latestExecution,
+    pendingClaims: claims.length + achievements.length,
+    myGroup,
+    myMonth,
   };
+}
+
+export function fetchHome(userId: string, canManage: boolean): ReturnType<typeof fetchHomeOnline> {
+  return cached(`home:${userId}`, () => fetchHomeOnline(userId, canManage));
 }

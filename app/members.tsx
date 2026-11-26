@@ -17,7 +17,9 @@ import { radius, spacing, useTheme } from '../src/constants/theme';
 import {
   createInviteCode,
   createResetCode,
+  deleteMember,
   fetchMembers,
+  setMemberStatus,
   type Member,
 } from '../src/lib/members';
 import { selectIsLeader, useSessionStore } from '../src/stores/sessionStore';
@@ -53,6 +55,7 @@ export default function MembersScreen() {
   const { colors: c } = useTheme();
   const router = useRouter();
   const isLeader = useSessionStore(selectIsLeader);
+  const myId = useSessionStore((st) => st.profile?.id);
 
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
@@ -85,6 +88,55 @@ export default function MembersScreen() {
   const goBack = () => {
     if (router.canGoBack()) router.back();
     else router.replace('/profile');
+  };
+
+  const runAction = async (key: string, action: () => Promise<void>) => {
+    setBusyKey(key);
+    setActionError(null);
+    try {
+      await action();
+      await load('refresh');
+    } catch (e) {
+      const message = explain(e);
+      setActionError(message);
+      Alert.alert('Action impossible', message);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const confirmDeleteMember = (member: Member) =>
+    Alert.alert(
+      'Supprimer définitivement ?',
+      `Le compte de ${member.full_name} sera effacé. S'il a un historique (présences, notes, chants), la suppression sera refusée : il faudra alors le retirer du ministère.`,
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Supprimer',
+          style: 'destructive',
+          onPress: () => void runAction(`manage-${member.id}`, () => deleteMember(member.id)),
+        },
+      ],
+    );
+
+  const manageMember = (member: Member) => {
+    const key = `manage-${member.id}`;
+    if (member.status === 'active') {
+      Alert.alert(member.full_name, 'Que veux-tu faire ?', [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Retirer du ministère',
+          onPress: () => void runAction(key, () => setMemberStatus(member.id, 'archived')),
+        },
+        { text: 'Supprimer définitivement', style: 'destructive', onPress: () => confirmDeleteMember(member) },
+      ]);
+    } else {
+      Alert.alert(member.full_name, 'Compte retiré. Que veux-tu faire ?', [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Réactiver', onPress: () => void runAction(key, () => setMemberStatus(member.id, 'active')) },
+        { text: 'Supprimer définitivement', style: 'destructive', onPress: () => confirmDeleteMember(member) },
+      ]);
+    }
   };
 
   const makeResetCode = async (member: Member) => {
@@ -271,6 +323,30 @@ export default function MembersScreen() {
             </Text>
           </Pressable>
         )}
+
+        {item.id !== myId ? (
+          <Pressable
+            onPress={() => manageMember(item)}
+            disabled={busyKey !== null}
+            accessibilityRole="button"
+            accessibilityLabel={`Gérer ${item.full_name}`}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              alignSelf: 'flex-start',
+              height: 38,
+              paddingHorizontal: spacing.md,
+              borderRadius: radius.pill,
+              borderWidth: 1.5,
+              borderColor: c.border,
+              opacity: busyKey !== null ? 0.5 : pressed ? 0.7 : 1,
+            })}
+          >
+            <Ionicons name="ellipsis-horizontal-circle-outline" size={16} color={c.primary} />
+            <Text style={{ color: c.text, fontSize: 13, fontWeight: '700' }}>Gérer</Text>
+          </Pressable>
+        ) : null}
       </View>
     );
   };

@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { cached } from './offline';
 import { toIsoDate } from './compilations';
 
 export type ActivityKind =
@@ -107,7 +108,7 @@ export function monthLabel(year: number, month0: number): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-export async function fetchActivities(year: number, month0: number): Promise<Activity[]> {
+async function fetchActivitiesOnline(year: number, month0: number): Promise<Activity[]> {
   const { from, to } = monthBounds(year, month0);
   const { data, error } = await supabase
     .from('ministry_activities')
@@ -120,7 +121,7 @@ export async function fetchActivities(year: number, month0: number): Promise<Act
   return ((data ?? []) as unknown as RawActivity[]).map(parseActivity);
 }
 
-export async function fetchActivity(id: string): Promise<Activity> {
+async function fetchActivityOnline(id: string): Promise<Activity> {
   const { data, error } = await supabase
     .from('ministry_activities')
     .select(ACTIVITY_SELECT)
@@ -170,7 +171,7 @@ export async function deleteActivity(id: string): Promise<void> {
   if (error) fail(error.message);
 }
 
-export async function fetchAttendance(activityId: string): Promise<AttendanceRow[]> {
+async function fetchAttendanceOnline(activityId: string): Promise<AttendanceRow[]> {
   const { data, error } = await supabase
     .from('ministry_attendance')
     .select('member_id, status, points')
@@ -190,7 +191,7 @@ export async function markAttendance(
   if (error) fail(error.message);
 }
 
-export async function fetchMonthlyScores(year: number, month0: number): Promise<MonthlyScore[]> {
+async function fetchMonthlyScoresOnline(year: number, month0: number): Promise<MonthlyScore[]> {
   const { key } = monthBounds(year, month0);
   const { data, error } = await supabase.rpc('monthly_scores', { p_month: key });
   if (error) fail(error.message);
@@ -227,4 +228,20 @@ export async function setActivityCompilation(activityId: string, compilationId: 
     p_compilation_id: compilationId,
   });
   if (error) failB(error.message);
+}
+
+export function fetchActivities(year: number, month0: number): ReturnType<typeof fetchActivitiesOnline> {
+  return cached(`activities:${year}-${month0}`, () => fetchActivitiesOnline(year, month0));
+}
+
+export function fetchActivity(id: string): ReturnType<typeof fetchActivityOnline> {
+  return cached(`activity:${id}`, () => fetchActivityOnline(id));
+}
+
+export function fetchAttendance(activityId: string): ReturnType<typeof fetchAttendanceOnline> {
+  return cached(`attendance:${activityId}`, () => fetchAttendanceOnline(activityId));
+}
+
+export function fetchMonthlyScores(year: number, month0: number): ReturnType<typeof fetchMonthlyScoresOnline> {
+  return cached(`scores:${year}-${month0}`, () => fetchMonthlyScoresOnline(year, month0));
 }

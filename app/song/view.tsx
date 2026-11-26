@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -13,10 +14,10 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { radius, spacing, useTheme } from '../../src/constants/theme';
-import { fetchSong, reviewSong, type SectionType, type SongDetail } from '../../src/lib/songs';
+import { deleteSong, fetchSong, reviewSong, type SectionType, type SongDetail } from '../../src/lib/songs';
 import { CategoryPill, RhythmPill, StatusBadge } from '../../src/components/SongPills';
 import AudioPlayer from '../../src/components/AudioPlayer';
-import { selectCanManageLibrary, useSessionStore } from '../../src/stores/sessionStore';
+import { selectCanManageLibrary, selectIsLeader, useSessionStore } from '../../src/stores/sessionStore';
 
 const SECTION_LABELS: Record<SectionType, string> = {
   intro: 'Intro',
@@ -33,6 +34,7 @@ export default function SongViewScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const canManage = useSessionStore(selectCanManageLibrary);
+  const isLeader = useSessionStore(selectIsLeader);
   const userId = useSessionStore((s) => s.profile?.id ?? null);
 
   const [song, setSong] = useState<SongDetail | null>(null);
@@ -94,6 +96,26 @@ export default function SongViewScreen() {
 
   const openEdit = () => {
     if (song) router.push({ pathname: '/song/edit', params: { id: song.id } });
+  };
+
+  const confirmDelete = () => {
+    if (!song) return;
+    Alert.alert(
+      'Supprimer ce chant ?',
+      `« ${song.title} » disparaîtra de la bibliothèque et des listes de chants. Cette action est définitive.`,
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Supprimer',
+          style: 'destructive',
+          onPress: () => {
+            void deleteSong(song.id)
+              .then(() => router.replace('/library'))
+              .catch((e) => Alert.alert('Suppression impossible', e instanceof Error ? e.message : 'Réessaie.'));
+          },
+        },
+      ],
+    );
   };
 
   const goBack = () => {
@@ -169,6 +191,28 @@ export default function SongViewScreen() {
           >
             <Ionicons name="create-outline" size={18} color={c.primary} />
             <Text style={{ color: c.text, fontSize: 14, fontWeight: '700' }}>Modifier</Text>
+          </Pressable>
+        ) : null}
+
+        {isLeader && !loading && !error && song ? (
+          <Pressable
+            onPress={confirmDelete}
+            accessibilityRole="button"
+            accessibilityLabel="Supprimer le chant"
+            style={({ pressed }) => ({
+              marginLeft: canEdit ? spacing.sm : 'auto',
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              backgroundColor: c.card,
+              borderWidth: 1,
+              borderColor: c.danger,
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <Ionicons name="trash-outline" size={20} color={c.danger} />
           </Pressable>
         ) : null}
       </View>

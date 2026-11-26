@@ -6,13 +6,12 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { radius, spacing, useTheme } from '../src/constants/theme';
 import {
   ATTENDANCE_STATUSES,
-  fetchMonthlyScores,
   fetchPointsRules,
   monthLabel,
   setPointsRule,
-  type MonthlyScore,
   type PointsRule,
 } from '../src/lib/activities';
+import { fetchRanking, type RankingRow } from '../src/lib/plans';
 import { selectIsLeader, useSessionStore } from '../src/stores/sessionStore';
 
 export default function ScoresScreen() {
@@ -25,7 +24,7 @@ export default function ScoresScreen() {
   const [month0, setMonth0] = useState(
     params.m !== undefined && params.m !== '' && !Number.isNaN(Number(params.m)) ? Number(params.m) : now.getMonth(),
   );
-  const [scores, setScores] = useState<MonthlyScore[]>([]);
+  const [scores, setScores] = useState<RankingRow[]>([]);
   const [rules, setRules] = useState<PointsRule[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +34,7 @@ export default function ScoresScreen() {
     async (y = year, m = month0) => {
       if (!loadedOnce.current) setLoading(true);
       try {
-        const [s, r] = await Promise.all([fetchMonthlyScores(y, m), fetchPointsRules()]);
+        const [s, r] = await Promise.all([fetchRanking(y, m), fetchPointsRules()]);
         setScores(s);
         setRules(r);
         setError(null);
@@ -132,9 +131,17 @@ export default function ScoresScreen() {
         ) : (
           <>
             {scores.map((s, i) => (
-              <View
+              <Pressable
                 key={s.member_id}
-                style={{
+                onPress={() =>
+                  router.push({
+                    pathname: '/report',
+                    params: { y: String(year), m: String(month0), member: s.member_id },
+                  })
+                }
+                accessibilityRole="button"
+                accessibilityLabel={`Bilan de ${s.full_name}`}
+                style={({ pressed }) => ({
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: spacing.md,
@@ -143,7 +150,8 @@ export default function ScoresScreen() {
                   borderWidth: 1,
                   borderColor: c.border,
                   padding: spacing.md,
-                }}
+                  opacity: pressed ? 0.85 : 1,
+                })}
               >
                 <Text style={{ color: c.textSecondary, fontSize: 18, fontWeight: '800', width: 34, textAlign: 'center' }}>
                   {medal(i)}
@@ -156,10 +164,15 @@ export default function ScoresScreen() {
                     {s.on_time} à l'heure · {s.late} retard · {s.excused} excusé · {s.absent} absence
                   </Text>
                 </View>
-                <Text style={{ color: s.points < 0 ? c.danger : c.primary, fontSize: 20, fontWeight: '900' }}>
-                  {s.points}
-                </Text>
-              </View>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={{ color: c.primary, fontSize: 18, fontWeight: '900' }}>
+                    {s.rate === null ? '–' : `${s.rate} %`}
+                  </Text>
+                  <Text style={{ color: s.points < 0 ? c.danger : c.textSecondary, fontSize: 12 }}>
+                    {s.points} pt
+                  </Text>
+                </View>
+              </Pressable>
             ))}
             {scores.length === 0 ? (
               <Text style={{ color: c.textSecondary, fontSize: 15, textAlign: 'center', padding: spacing.lg }}>

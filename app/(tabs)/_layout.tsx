@@ -3,6 +3,7 @@ import type { ColorValue } from 'react-native';
 import { Redirect, Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../src/constants/theme';
+import OfflineBanner from '../../src/components/OfflineBanner';
 import { selectIsAuthenticated, useSessionStore } from '../../src/stores/sessionStore';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -35,6 +36,8 @@ export default function TabsLayout() {
   }
 
   return (
+    <>
+    <OfflineBanner />
     <Tabs
       screenOptions={{
         headerShown: false,
@@ -71,5 +74,6 @@ export default function TabsLayout() {
         options={{ title: 'Mon espace', tabBarIcon: tabIcon('person', 'person-outline') }}
       />
     </Tabs>
+    </>
   );
 }

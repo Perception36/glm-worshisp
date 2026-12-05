@@ -83,7 +83,13 @@ export default function ProfileScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.background }} edges={['top']}>
       <ScrollView contentContainerStyle={{ padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xl }}>
-        <Text style={{ color: c.text, fontSize: 26, fontWeight: '800' }}>Mon espace</Text>
+        <Pressable
+          onLongPress={isLeader ? () => router.push('/reset-app' as never) : undefined}
+          delayLongPress={3000}
+          accessible={false}
+        >
+          <Text style={{ color: c.text, fontSize: 26, fontWeight: '800' }}>Mon espace</Text>
+        </Pressable>
 
         {/* Carte du membre */}
         <View

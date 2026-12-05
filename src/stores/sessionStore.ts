@@ -264,7 +264,7 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
         set({
           ...EMPTY_AUTH,
           isInitializing: false,
-          error: "Ton compte n'est pas actif. Contacte un responsable.",
+          error: "Ton compte n'est pas actif ou ton inscription attend la validation d'un leader.",
         });
         return;
       }
@@ -321,7 +321,7 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
       set({
         ...EMPTY_AUTH,
         isSigningIn: false,
-        error: "Ton compte n'est pas actif. Contacte un responsable.",
+        error: "Ton compte n'est pas actif ou ton inscription attend la validation d'un leader.",
       });
       return false;
     }
@@ -382,11 +382,20 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
       set({ isSigningIn: false });
       return {
         ok: true,
-        message: 'Compte créé. Confirme ton adresse e-mail, puis connecte-toi.',
+        message: 'Compte créé. Confirme ton adresse e-mail ; un leader doit aussi valider ton inscription avant ta connexion.',
       };
     }
 
     const { profile } = await loadProfile(data.session.user.id);
+    if (profile && profile.status !== 'active') {
+      await supabase.auth.signOut();
+      await clearCachedProfile();
+      set({ ...EMPTY_AUTH, isSigningIn: false, error: null });
+      return {
+        ok: true,
+        message: 'Compte créé. Un leader doit valider ton inscription avant ta première connexion.',
+      };
+    }
     if (!profile) {
       console.warn('[register] compte cree mais profil introuvable');
       return fail('Compte créé, mais profil introuvable. Contacte un responsable.');

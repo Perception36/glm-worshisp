@@ -19,6 +19,7 @@ import {
   createResetCode,
   deleteMember,
   fetchMembers,
+  reviewSignup,
   setMemberStatus,
   type Member,
 } from '../src/lib/members';
@@ -290,7 +291,40 @@ export default function MembersScreen() {
           </View>
         </View>
 
-        {!active ? (
+        {item.pending ? (
+          <View style={{ gap: spacing.sm }}>
+            <Text style={{ color: c.accent, fontSize: 12, fontWeight: '800' }}>
+              INSCRIPTION EN ATTENTE — elle ne peut pas encore se connecter
+            </Text>
+            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+              <Pressable
+                onPress={() => void runAction(`review-${item.id}`, () => reviewSignup(item.id, true))}
+                disabled={busyKey !== null}
+                accessibilityRole="button"
+                style={{ flex: 1, height: 42, borderRadius: radius.pill, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center', opacity: busyKey !== null ? 0.5 : 1 }}
+              >
+                <Text style={{ color: c.onPrimary, fontSize: 14, fontWeight: '800' }}>Accepter</Text>
+              </Pressable>
+              <Pressable
+                onPress={() =>
+                  Alert.alert('Refuser cette inscription ?', `Le compte de ${item.full_name} sera supprimé.`, [
+                    { text: 'Annuler', style: 'cancel' },
+                    {
+                      text: 'Refuser',
+                      style: 'destructive',
+                      onPress: () => void runAction(`review-${item.id}`, () => reviewSignup(item.id, false)),
+                    },
+                  ])
+                }
+                disabled={busyKey !== null}
+                accessibilityRole="button"
+                style={{ flex: 1, height: 42, borderRadius: radius.pill, borderWidth: 1.5, borderColor: c.danger, alignItems: 'center', justifyContent: 'center', opacity: busyKey !== null ? 0.5 : 1 }}
+              >
+                <Text style={{ color: c.danger, fontSize: 14, fontWeight: '800' }}>Refuser</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : !active ? (
           <Text style={{ color: c.danger, fontSize: 12, fontWeight: '700' }}>
             {item.status === 'suspended' ? 'COMPTE SUSPENDU' : 'COMPTE ARCHIVÉ'}
           </Text>
@@ -324,7 +358,7 @@ export default function MembersScreen() {
           </Pressable>
         )}
 
-        {item.id !== myId ? (
+        {item.id !== myId && !item.pending ? (
           <Pressable
             onPress={() => manageMember(item)}
             disabled={busyKey !== null}

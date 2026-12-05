@@ -7,6 +7,7 @@ export interface Member {
   role: 'leader' | 'minister';
   can_manage_library: boolean;
   status: 'active' | 'suspended' | 'archived';
+  pending: boolean;
 }
 
 export interface InviteCode {
@@ -20,10 +21,11 @@ export interface InviteCode {
 export async function fetchMembers(): Promise<Member[]> {
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, full_name, username, role, can_manage_library, status')
+    .select('id, full_name, username, role, can_manage_library, status, pending')
     .order('full_name');
   if (error) throw new Error(error.message);
-  return (data ?? []) as Member[];
+  const list = (data ?? []) as Member[];
+  return list.sort((a, b) => Number(!!b.pending) - Number(!!a.pending));
 }
 
 /** Code de reinitialisation du mot de passe d'un membre (leaders seulement, valable 60 min). */
@@ -52,5 +54,11 @@ export async function setMemberStatus(
 /** Supprime definitivement un membre (leaders). Refuse s'il a un historique protege. */
 export async function deleteMember(memberId: string): Promise<void> {
   const { error } = await supabase.rpc('leader_delete_member', { p_member_id: memberId });
+  if (error) throw new Error(error.message);
+}
+
+/** Accepte ou refuse une inscription en attente (leaders). Un refus supprime le compte. */
+export async function reviewSignup(memberId: string, accept: boolean): Promise<void> {
+  const { error } = await supabase.rpc('leader_review_signup', { p_member_id: memberId, p_accept: accept });
   if (error) throw new Error(error.message);
 }

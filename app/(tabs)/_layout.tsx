@@ -1,10 +1,12 @@
+import { useEffect } from 'react';
 import type { ComponentProps } from 'react';
-import type { ColorValue } from 'react-native';
+import { AppState, type ColorValue } from 'react-native';
 import { Redirect, Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../src/constants/theme';
 import OfflineBanner from '../../src/components/OfflineBanner';
 import { selectIsAuthenticated, useSessionStore } from '../../src/stores/sessionStore';
+import { useNotificationStore } from '../../src/stores/notificationStore';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -29,6 +31,22 @@ function tabIcon(filled: IconName, outline: IconName) {
 export default function TabsLayout() {
   const { colors } = useTheme();
   const isAuthenticated = useSessionStore(selectIsAuthenticated);
+  const unread = useNotificationStore((s) => s.unread);
+  const refreshUnread = useNotificationStore((s) => s.refresh);
+
+  // Compteur de notifications : au demarrage, toutes les 30 s, et au retour dans l'application
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void refreshUnread();
+    const timer = setInterval(() => void refreshUnread(), 30000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refreshUnread();
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [isAuthenticated, refreshUnread]);
 
   // Pas connecte : retour a l'ecran de connexion
   if (!isAuthenticated) {
@@ -52,7 +70,12 @@ export default function TabsLayout() {
     >
       <Tabs.Screen
         name="index"
-        options={{ title: 'Accueil', tabBarIcon: tabIcon('home', 'home-outline') }}
+        options={{
+          title: 'Accueil',
+          tabBarIcon: tabIcon('home', 'home-outline'),
+          tabBarBadge: unread > 0 ? (unread > 99 ? '99+' : unread) : undefined,
+          tabBarBadgeStyle: { backgroundColor: colors.danger, color: '#FFFFFF', fontSize: 10 },
+        }}
       />
       <Tabs.Screen
         name="library"

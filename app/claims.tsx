@@ -138,6 +138,12 @@ export default function ClaimsScreen() {
                 <Text style={{ color: c.textSecondary, fontSize: 13 }}>
                   {item.objective_title} · {monthText(item.month_start)}
                 </Text>
+                {item.quantity > 1 || item.claim_date ? (
+                  <Text style={{ color: c.text, fontSize: 14, fontWeight: '700' }}>
+                    {item.quantity > 1 ? `${String(item.quantity).replace('.', ',')} fois` : '1 fois'}
+                    {item.claim_date ? ` · le ${item.claim_date.split('-').reverse().join('/')}` : ''}
+                  </Text>
+                ) : null}
                 {item.song_title ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <Ionicons name="musical-notes" size={16} color={c.primary} />

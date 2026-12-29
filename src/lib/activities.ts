@@ -245,3 +245,52 @@ export function fetchAttendance(activityId: string): ReturnType<typeof fetchAtte
 export function fetchMonthlyScores(year: number, month0: number): ReturnType<typeof fetchMonthlyScoresOnline> {
   return cached(`scores:${year}-${month0}`, () => fetchMonthlyScoresOnline(year, month0));
 }
+// ---------------------------------------------------------------------
+// Plusieurs listes de chants par activite (script 028)
+// ---------------------------------------------------------------------
+
+export interface ActivityList {
+  id: string;
+  compilation_id: string;
+  label: string | null;
+  pos: number;
+  title: string;
+  item_count: number;
+  author_name: string | null;
+  program_date: string | null;
+}
+
+export async function fetchActivityLists(activityId: string): Promise<ActivityList[]> {
+  const { data, error } = await supabase.rpc('activity_lists', { p_activity_id: activityId });
+  if (error) {
+    if (error.message.toLowerCase().includes('could not find the function')) {
+      throw new Error("Le script SQL 028 n'a pas été exécuté dans Supabase.");
+    }
+    fail(error.message);
+  }
+  return ((data ?? []) as ActivityList[]).map((r) => ({ ...r, item_count: Number(r.item_count ?? 0) }));
+}
+
+export async function addActivityList(activityId: string, compilationId: string, label: string): Promise<void> {
+  const { error } = await supabase.rpc('add_activity_list', {
+    p_activity_id: activityId,
+    p_compilation_id: compilationId,
+    p_label: label,
+  });
+  if (error) fail(error.message);
+}
+
+export async function removeActivityList(id: string): Promise<void> {
+  const { error } = await supabase.rpc('remove_activity_list', { p_id: id });
+  if (error) fail(error.message);
+}
+
+export async function moveActivityList(id: string, direction: -1 | 1): Promise<void> {
+  const { error } = await supabase.rpc('move_activity_list', { p_id: id, p_dir: direction });
+  if (error) fail(error.message);
+}
+
+export async function renameActivityList(id: string, label: string): Promise<void> {
+  const { error } = await supabase.rpc('rename_activity_list', { p_id: id, p_label: label });
+  if (error) fail(error.message);
+}

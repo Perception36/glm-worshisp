@@ -5,6 +5,8 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useSessionStore } from '../src/stores/sessionStore';
 import { useTheme } from '../src/constants/theme';
+import '../src/lib/webAlert';
+import { PwaSetup } from '../src/components/PwaSetup';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -53,6 +55,7 @@ export default function RootLayout() {
         <Stack.Screen name="(auth)" />
         <Stack.Screen name="(tabs)" />
       </Stack>
+      <PwaSetup />
     </>
   );
 }

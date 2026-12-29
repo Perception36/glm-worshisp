@@ -21,6 +21,7 @@ import { monthLabel } from '../../src/lib/activities';
 import { formatValue, logProgress, type MonthReport } from '../../src/lib/plans';
 import { isReportObjective } from '../../src/lib/reports';
 import { CategoryPill, RhythmPill } from '../../src/components/SongPills';
+import { useNotificationStore } from '../../src/stores/notificationStore';
 import {
   selectCanManageLibrary,
   selectIsLeader,
@@ -85,15 +86,18 @@ function MyMonthCard({
   const rateColor = rate === null ? c.textSecondary : rate >= 75 ? c.success : rate >= 50 ? c.primary : c.danger;
 
   const confirmLog = (id: string, title: string) => {
-    Alert.alert("J'ai fait", `Enregistrer 1 fois : « ${title} » ?`, [
+    Alert.alert("J'ai fait", `Envoyer pour validation, 1 fois : « ${title} » ? Un leader devra la valider.`, [
       { text: 'Annuler', style: 'cancel' },
       {
-        text: 'Enregistrer',
+        text: 'Envoyer',
         onPress: () => {
           setBusyId(id);
           void logProgress(id, 1, '', toIsoDate(new Date()))
-            .then(onLogged)
-            .catch((e) => Alert.alert('Enregistrement impossible', e instanceof Error ? e.message : 'Réessaie.'))
+            .then(() => {
+              Alert.alert('Envoyé', 'Ta déclaration sera comptée quand un leader l\'aura validée.');
+              onLogged();
+            })
+            .catch((e) => Alert.alert('Envoi impossible', e instanceof Error ? e.message : 'Réessaie.'))
             .finally(() => setBusyId(null));
         },
       },
@@ -295,6 +299,8 @@ export default function HomeScreen() {
   const profile = useSessionStore((s) => s.profile);
   const isLeader = useSessionStore(selectIsLeader);
   const canManage = useSessionStore(selectCanManageLibrary);
+  const unread = useNotificationStore((s) => s.unread);
+  const refreshUnread = useNotificationStore((s) => s.refresh);
 
   const [data, setData] = useState<HomeData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -327,8 +333,9 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       void load(loadedOnce.current ? 'silent' : 'first');
+      void refreshUnread();
       loadedOnce.current = true;
-    }, [load]),
+    }, [load, refreshUnread]),
   );
 
   const today = new Date().toLocaleDateString('fr-FR', {
@@ -371,6 +378,42 @@ export default function HomeScreen() {
               {today}
             </Text>
           </View>
+          <Pressable
+            onPress={() => router.push('/notifications')}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={unread > 0 ? `Notifications, ${unread} non lues` : 'Notifications'}
+            style={{
+              width: 42,
+              height: 42,
+              borderRadius: 21,
+              backgroundColor: c.cardElevated,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name={unread > 0 ? 'notifications' : 'notifications-outline'} size={22} color={c.text} />
+            {unread > 0 ? (
+              <View
+                style={{
+                  position: 'absolute',
+                  top: -2,
+                  right: -2,
+                  minWidth: 18,
+                  height: 18,
+                  borderRadius: 9,
+                  paddingHorizontal: 4,
+                  backgroundColor: c.danger,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '900' }}>
+                  {unread > 99 ? '99+' : unread}
+                </Text>
+              </View>
+            ) : null}
+          </Pressable>
           <View
             style={{
               borderRadius: radius.pill,
@@ -405,6 +448,15 @@ export default function HomeScreen() {
               onOpenPlan={() => router.push('/plan')}
               onOpenMyReport={() => router.push('/my-report')}
               onLogged={() => void load('silent')}
+            />
+
+            {/* Bilan personnel du mois : toujours accessible */}
+            <ActionCard
+              icon="document-text-outline"
+              tone="primary"
+              title="Rédiger mon bilan du mois"
+              hint="Fais ton bilan personnel et envoie-le à tes leaders."
+              onPress={() => router.push('/my-report')}
             />
 
             {/* Ce qui attend l'utilisateur */}

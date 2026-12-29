@@ -17,10 +17,16 @@
       }
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://iyoddejbuffwmjkgobgx.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml5b2RkZWpidWZmd21qa2dvYmd4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM1NzI1NDksImV4cCI6MjEwOTE0ODU0OX0.kVr6APKhQ3R68K-PLc8Ir24j9hpPu3s_s3jB7o5tdYQ"
+      }
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "android": { "track": "internal" }
+    }
   }
 }

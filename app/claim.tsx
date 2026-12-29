@@ -15,7 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { radius, spacing, useTheme } from '../src/constants/theme';
 import { formatLongDate, toIsoDate } from '../src/lib/compilations';
-import { deleteLog, fetchLogs, logProgress, type ProgressLog } from '../src/lib/plans';
+import { deleteLog, fetchLogs, fetchMyClaims, logProgress, withdrawClaim, type MyClaim, type ProgressLog } from '../src/lib/plans';
 
 /** Enregistrer ce que j'ai fait sur un objectif (ou, pour un leader, relire les enregistrements d'un membre). */
 export default function ProgressLogScreen() {
@@ -44,6 +44,7 @@ export default function ProgressLogScreen() {
   const logDate = isCurrent ? toIsoDate(now) : toIsoDate(new Date(year, month0 + 1, 0));
 
   const [logs, setLogs] = useState<ProgressLog[]>([]);
+  const [claims, setClaims] = useState<MyClaim[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -53,7 +54,12 @@ export default function ProgressLogScreen() {
   const load = useCallback(async () => {
     if (!objectiveId) return;
     try {
-      setLogs(await fetchLogs(objectiveId, memberId));
+      const [l, cl] = await Promise.all([
+        fetchLogs(objectiveId, memberId),
+        memberId ? Promise.resolve([] as MyClaim[]) : fetchMyClaims(objectiveId),
+      ]);
+      setLogs(l);
+      setClaims(cl);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Chargement impossible.');
@@ -68,7 +74,9 @@ export default function ProgressLogScreen() {
     }, [load]),
   );
 
-  const total = logs.reduce((s, l) => s + l.quantity, 0);
+  const approvedClaims = claims.filter((x) => x.status === 'approved').reduce((s, x) => s + x.quantity, 0);
+  const pendingClaims = claims.filter((x) => x.status === 'pending').reduce((s, x) => s + x.quantity, 0);
+  const total = logs.reduce((s, l) => s + l.quantity, 0) + approvedClaims;
 
   const send = async () => {
     setBusy(true);
@@ -77,6 +85,7 @@ export default function ProgressLogScreen() {
       setQuantity(1);
       setNote('');
       await load();
+      Alert.alert('Envoyé', 'Ta déclaration est envoyée. Elle sera comptée quand un leader l\'aura validée.');
     } catch (e) {
       Alert.alert('Erreur', e instanceof Error ? e.message : 'Enregistrement impossible.');
     } finally {
@@ -152,7 +161,8 @@ export default function ProgressLogScreen() {
               {String(total).replace('.', ',')}
             </Text>
             <Text style={{ color: c.textSecondary, fontSize: 14, flex: 1 }}>
-              enregistré{total > 1 ? 's' : ''} ce mois-ci
+              validé{total > 1 ? 's' : ''} ce mois-ci
+              {pendingClaims > 0 ? ` · ${String(pendingClaims).replace('.', ',')} en attente` : ''}
             </Text>
           </View>
 
@@ -229,15 +239,75 @@ export default function ProgressLogScreen() {
                   <ActivityIndicator color={c.onPrimary} />
                 ) : (
                   <Text style={{ color: c.onPrimary, fontSize: 16, fontWeight: '800' }}>
-                    Enregistrer {quantity} fois
+                    Envoyer {quantity} fois pour validation
                   </Text>
                 )}
               </Pressable>
               <Text style={{ color: c.textSecondary, fontSize: 12, textAlign: 'center' }}>
-                C'est pris en compte tout de suite. Un leader peut corriger en cas d'erreur.
+                Ce n'est compté qu'après validation par un leader.
               </Text>
             </View>
           )}
+
+          {claims.length > 0 ? (
+            <>
+              <Text style={{ color: c.text, fontSize: 18, fontWeight: '800' }}>Mes déclarations</Text>
+              {claims.map((cl) => {
+                const color = cl.status === 'approved' ? c.success : cl.status === 'rejected' ? c.danger : c.textSecondary;
+                const label = cl.status === 'approved' ? 'Validée' : cl.status === 'rejected' ? 'Refusée' : 'En attente';
+                return (
+                  <View
+                    key={cl.claim_id}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: spacing.md,
+                      backgroundColor: c.card,
+                      borderRadius: radius.md,
+                      borderWidth: 1,
+                      borderColor: c.border,
+                      padding: spacing.md,
+                    }}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={{ color: c.text, fontSize: 15, fontWeight: '700' }}>
+                        +{String(cl.quantity).replace('.', ',')}
+                        {cl.claim_date ? ` · ${formatLongDate(cl.claim_date)}` : ''}
+                      </Text>
+                      {cl.song_title ? <Text style={{ color: c.textSecondary, fontSize: 13 }}>{cl.song_title}</Text> : null}
+                      {cl.note ? <Text style={{ color: c.textSecondary, fontSize: 13 }}>{cl.note}</Text> : null}
+                      {cl.status === 'rejected' && cl.review_comment ? (
+                        <Text style={{ color: c.danger, fontSize: 13 }}>Motif : {cl.review_comment}</Text>
+                      ) : null}
+                      <Text style={{ color, fontSize: 12, fontWeight: '800' }}>{label}</Text>
+                    </View>
+                    {cl.status === 'pending' ? (
+                      <Pressable
+                        onPress={() =>
+                          Alert.alert('Retirer', 'Retirer cette déclaration ?', [
+                            { text: 'Non', style: 'cancel' },
+                            {
+                              text: 'Retirer',
+                              style: 'destructive',
+                              onPress: () => {
+                                void withdrawClaim(cl.claim_id)
+                                  .then(load)
+                                  .catch((e) => Alert.alert('Erreur', e instanceof Error ? e.message : 'Action impossible.'));
+                              },
+                            },
+                          ])
+                        }
+                        hitSlop={10}
+                        accessibilityLabel="Retirer"
+                      >
+                        <Ionicons name="trash-outline" size={20} color={c.danger} />
+                      </Pressable>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </>
+          ) : null}
 
           <Text style={{ color: c.text, fontSize: 18, fontWeight: '800' }}>Historique</Text>
           {loading ? (

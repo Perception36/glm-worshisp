@@ -9,7 +9,7 @@ export const OBJECTIVE_KINDS: { value: ObjectiveKind; label: string; unit: strin
   { value: 'punctuality', label: 'Ponctualité', unit: '%', hint: 'Calculé : présences à l\'heure parmi les présences' },
   { value: 'lead_score', label: 'Note de mes listes', unit: '/10', hint: 'Calculé : moyenne des notes reçues par ses listes' },
   { value: 'evaluations_given', label: 'Évaluations données', unit: '', hint: 'Calculé : nombre d\'évaluations envoyées' },
-  { value: 'manual', label: 'Fait par le ministre', unit: '', hint: 'Le ministre touche « J\'ai fait » dans l\'application ; un leader peut corriger' },
+  { value: 'manual', label: 'Fait par le ministre', unit: '', hint: 'Le ministre déclare « J\'ai fait » ; un leader doit valider avant que ce soit compté' },
 ];
 
 export function kindInfo(kind: string) {
@@ -222,6 +222,8 @@ export interface MyClaim {
   note: string | null;
   review_comment: string | null;
   created_at: string;
+  quantity: number;
+  claim_date: string | null;
 }
 
 export interface PendingClaim {
@@ -232,6 +234,8 @@ export interface PendingClaim {
   song_title: string | null;
   note: string | null;
   created_at: string;
+  quantity: number;
+  claim_date: string | null;
 }
 
 export async function submitClaim(objectiveId: string, songId: string | null, note: string): Promise<void> {
@@ -246,7 +250,7 @@ export async function submitClaim(objectiveId: string, songId: string | null, no
 export async function fetchMyClaims(objectiveId: string): Promise<MyClaim[]> {
   const { data, error } = await supabase.rpc('my_claims', { p_objective_id: objectiveId });
   if (error) fail(error.message);
-  return (data ?? []) as MyClaim[];
+  return ((data ?? []) as MyClaim[]).map((x) => ({ ...x, quantity: Number(x.quantity ?? 1) }));
 }
 
 export async function withdrawClaim(claimId: string): Promise<void> {
@@ -257,7 +261,7 @@ export async function withdrawClaim(claimId: string): Promise<void> {
 export async function fetchPendingClaims(): Promise<PendingClaim[]> {
   const { data, error } = await supabase.rpc('pending_claims');
   if (error) fail(error.message);
-  return (data ?? []) as PendingClaim[];
+  return ((data ?? []) as PendingClaim[]).map((x) => ({ ...x, quantity: Number(x.quantity ?? 1) }));
 }
 
 export async function reviewClaim(claimId: string, approve: boolean, comment: string): Promise<void> {

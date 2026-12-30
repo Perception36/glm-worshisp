@@ -379,7 +379,7 @@ export default function HomeScreen() {
             </Text>
           </View>
           <Pressable
-            onPress={() => router.push('/notifications')}
+            onPress={() => router.push('/notifications' as never)}
             hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel={unread > 0 ? `Notifications, ${unread} non lues` : 'Notifications'}
